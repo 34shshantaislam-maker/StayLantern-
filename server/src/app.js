@@ -16,6 +16,7 @@ import {
 import { authUser } from './auth.js';
 import { requireStaff, ALL_STAFF, scoped, inScope } from './staff.js';
 import crypto from 'node:crypto';
+import { ensureGuides, publishedGuides, publishedGuide, normalizeGuide } from './guides.js';
 import { publicCatalog, adminCatalog, searchCatalog, upsertOverride } from './catalog.js';
 import {
   ensureOffers, publicOffers, normalizeOffer, loyaltyContext, OFFER_TYPES,
@@ -74,7 +75,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     return res.json({
       ...city,
       hotels: catalog.hotels.filter((h) => h.citySlug === city.slug),
-      guide: guides.find((g) => g.slug === city.slug),
+      guide: await publishedGuide(store, city.slug),
     });
   }));
   app.get('/api/hotels', wrap(async (req, res) => (
@@ -109,12 +110,12 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     res.json([...own, ...seed]);
   }));
   app.get('/api/offers', wrap(async (req, res) => res.json(await publicOffers(store))));
-  app.get('/api/guides', (req, res) => res.json(guides));
-  app.get('/api/guides/:slug', (req, res) => {
-    const guide = guides.find((g) => g.slug === req.params.slug);
+  app.get('/api/guides', wrap(async (req, res) => res.json(await publishedGuides(store))));
+  app.get('/api/guides/:slug', wrap(async (req, res) => {
+    const guide = await publishedGuide(store, req.params.slug);
     if (!guide) return res.status(404).json({ error: 'Guide not found' });
     return res.json(guide);
-  });
+  }));
 
   // ---------- Auth ----------
   app.get('/api/auth/config', (req, res) => res.json({
@@ -1029,6 +1030,47 @@ ${record.details}`,
     const updated = await store.update('chatThreads', req.params.id, { status: req.body.status });
     if (!updated) return res.status(404).json({ error: 'Chat not found' });
     return res.json({ thread: publicThread(updated) });
+  }));
+
+  // ---------- City-guide editor ----------
+  app.get('/api/admin/guides', adminManager, wrap(async (req, res) => {
+    const rows = await ensureGuides(store);
+    return res.json(rows.sort((a, b) => a.slug.localeCompare(b.slug)));
+  }));
+
+  app.get('/api/admin/guides/:slug', adminManager, wrap(async (req, res) => {
+    const guide = (await ensureGuides(store)).find((g) => g.slug === req.params.slug);
+    if (!guide) return res.status(404).json({ error: 'Guide not found' });
+    return res.json({ guide });
+  }));
+
+  app.patch('/api/admin/guides/:slug', adminManager, wrap(async (req, res) => {
+    const existing = (await ensureGuides(store)).find((g) => g.slug === req.params.slug);
+    if (!existing) return res.status(404).json({ error: 'Guide not found' });
+    const body = req.body || {};
+    const toParagraphs = (v) => (Array.isArray(v) ? v : String(v || '').split(/\n\s*\n/))
+      .map((p) => String(p).trim()).filter(Boolean).slice(0, 30);
+    const patch = { updatedAt: nowIso() };
+    for (const key of ['titleEn', 'titleBn', 'taglineEn', 'taglineBn', 'bestTimeEn', 'bestTimeBn']) {
+      if (body[key] !== undefined) patch[key] = String(body[key]).trim();
+    }
+    if (body.bodyEn !== undefined) patch.bodyEn = toParagraphs(body.bodyEn);
+    if (body.bodyBn !== undefined) patch.bodyBn = toParagraphs(body.bodyBn);
+    if (body.status !== undefined) {
+      if (!['draft', 'published'].includes(body.status)) {
+        return res.status(400).json({ error: 'Status must be draft or published' });
+      }
+      patch.status = body.status;
+    }
+    const merged = normalizeGuide({ ...existing, ...patch });
+    if (merged.status === 'published'
+      && (!merged.titleEn || !merged.titleBn || !merged.bodyEn.length || !merged.bodyBn.length)) {
+      return res.status(400).json({
+        error: 'A published guide needs EN and BN titles and body text. Save as draft first.',
+      });
+    }
+    const updated = await store.update('guides', existing.id, patch);
+    return res.json({ guide: normalizeGuide(updated) });
   }));
 
   // __FEATURE_ROUTES__

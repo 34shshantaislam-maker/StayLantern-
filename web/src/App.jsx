@@ -14,6 +14,7 @@ import { ChatWidget } from './chat.jsx';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
 import {
   AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage, AdminChatPage,
+  AdminGuidesPage,
 } from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/catalog" element={<AdminCatalogPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
+          <Route path="/admin/guides" element={<AdminGuidesPage />} />
           <Route path="/admin/offers" element={<AdminOffersPage />} />
           <Route path="/admin/staff" element={<AdminStaffPage />} />
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />

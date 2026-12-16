@@ -705,3 +705,37 @@ test('live chat: guest thread, unread counts, support reply, close and reopen', 
   });
   assert.equal((await req('/api/admin/chat', { token: hmLogin.data.token })).status, 403);
 });
+
+test('city guides: draft hides publicly, publish shows EN/BN edits', async () => {
+  const admin = 'test-admin-token';
+  const all = await req('/api/admin/guides', { admin });
+  assert.equal(all.data.length, 25);
+  assert.ok(all.data.every((g) => g.status === 'published'));
+  assert.equal((await req('/api/guides')).data.length, 25);
+  assert.equal((await req('/api/guides/dhaka')).status, 200);
+  assert.equal((await req('/api/admin/guides', { token })).status, 403);
+
+  const drafted = await req('/api/admin/guides/dhaka', {
+    method: 'PATCH', admin,
+    body: {
+      status: 'draft', titleEn: 'Dhaka guide — edited', titleBn: 'ঢাকা গাইড — সম্পাদিত',
+      bodyEn: 'Edited English paragraph.', bodyBn: 'সম্পাদিত বাংলা অনুচ্ছেদ।',
+    },
+  });
+  assert.equal(drafted.data.guide.status, 'draft');
+  assert.equal((await req('/api/guides/dhaka')).status, 404);
+  assert.equal((await req('/api/guides')).data.length, 24);
+  const city = await req('/api/cities/dhaka');
+  assert.equal(city.data.guide, null);
+
+  const published = await req('/api/admin/guides/dhaka', {
+    method: 'PATCH', admin, body: { status: 'published' },
+  });
+  assert.equal(published.data.guide.status, 'published');
+  const live = await req('/api/guides/dhaka');
+  assert.equal(live.status, 200);
+  assert.equal(live.data.titleEn, 'Dhaka guide — edited');
+  assert.equal(live.data.titleBn, 'ঢাকা গাইড — সম্পাদিত');
+  assert.deepEqual(live.data.bodyEn, ['Edited English paragraph.']);
+  assert.equal((await req('/api/cities/dhaka')).data.guide.titleEn, 'Dhaka guide — edited');
+});

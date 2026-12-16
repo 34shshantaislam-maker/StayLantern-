@@ -6,6 +6,7 @@ import {
 import { useApp } from '../context.jsx';
 import { Photo, HotelCard, CityCard, SectionHead, imgUrl } from '../components.jsx';
 import { SearchBar } from './home.jsx';
+import { api } from '../api.js';
 
 const MAX_PRICE = Math.max(...hotels.map((h) => h.priceFrom));
 
@@ -249,6 +250,21 @@ export function CityPage() {
   const { slug } = useParams();
   const { t, lang, num } = useApp();
   const city = cityBySlug(slug);
+  // Live published guide when the API is connected; seed guide as fallback.
+  // An API 404 means the guide is drafted/unpublished, so it stays hidden.
+  const [liveGuide, setLiveGuide] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    setLiveGuide(undefined);
+    api(`/api/guides/${slug}`)
+      .then((g) => { if (!cancelled) setLiveGuide(g); })
+      .catch((err) => {
+        if (!cancelled && err.message !== 'API_NOT_CONFIGURED' && err.message !== 'API_UNREACHABLE') {
+          setLiveGuide(null);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [slug]);
   if (!city) {
     return (
       <section className="section"><div className="wrap empty-state">
@@ -257,7 +273,7 @@ export function CityPage() {
       </div></section>
     );
   }
-  const guide = guides.find((g) => g.slug === slug);
+  const guide = liveGuide === undefined ? guides.find((g) => g.slug === slug) : liveGuide;
   const cityHotels = hotelsInCity(slug);
   return (
     <>
@@ -275,11 +291,14 @@ export function CityPage() {
           <div style={{ marginBottom: 34 }}><SearchBar initial={{ city: slug }} /></div>
           <div className="detail-grid">
             <div>
-              <div className="panel">
-                <h2>{lang === 'bn' ? guide.titleBn : guide.titleEn}</h2>
-                {(lang === 'bn' ? guide.bodyBn : guide.bodyEn).map((p, i) => <p key={i}>{p}</p>)}
-                <p><strong>{t('bestTime')}:</strong> {lang === 'bn' ? city.bestTimeBn : city.bestTimeEn}</p>
-              </div>
+              {guide ? (
+                <div className="panel">
+                  <h2>{lang === 'bn' ? guide.titleBn : guide.titleEn}</h2>
+                  {(lang === 'bn' ? guide.bodyBn : guide.bodyEn).map((p, i) => <p key={i}>{p}</p>)}
+                  <p><strong>{t('bestTime')}:</strong> {lang === 'bn'
+                    ? (guide.bestTimeBn || city.bestTimeBn) : (guide.bestTimeEn || city.bestTimeEn)}</p>
+                </div>
+              ) : null}
               <SectionHead title={`${t('hotels')} — ${lang === 'bn' ? city.nameBn : city.name}`}
                 sub={`${num(cityHotels.length)} ${t('hotelCount')} · ${t('breakfastIncluded')}`} />
               <div className="grid grid-2">

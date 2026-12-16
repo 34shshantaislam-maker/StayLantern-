@@ -4,19 +4,19 @@
 // The public catalog (cities/hotels/rooms) always comes from shared/seed.js.
 import {
   User, Booking, Payment, WaitlistEntry, Wishlist, UserReview, EmailQueue, SpecialRequest,
-  CatalogOverride, StaffInvite, ManagedOffer, ChatThread, ChatMessage,
+  CatalogOverride, StaffInvite, ManagedOffer, ChatThread, ChatMessage, ManagedGuide,
 } from './models.js';
 
 export const COLLECTIONS = [
   'users', 'bookings', 'payments', 'waitlist', 'wishlists', 'reviews', 'emails', 'requests',
-  'catalogOverrides', 'staffInvites', 'offers', 'chatThreads', 'chatMessages',
+  'catalogOverrides', 'staffInvites', 'offers', 'chatThreads', 'chatMessages', 'guides',
 ];
 
 const MONGO_MODELS = {
   users: User, bookings: Booking, payments: Payment, waitlist: WaitlistEntry,
   wishlists: Wishlist, reviews: UserReview, emails: EmailQueue, requests: SpecialRequest,
   catalogOverrides: CatalogOverride, staffInvites: StaffInvite, offers: ManagedOffer,
-  chatThreads: ChatThread, chatMessages: ChatMessage,
+  chatThreads: ChatThread, chatMessages: ChatMessage, guides: ManagedGuide,
 };
 
 const clean = (doc) => {

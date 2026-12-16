@@ -34,6 +34,7 @@ export function AdminShell({ title, sub, children, admin }) {
     ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/chat', L(lang, 'Support chat', 'সাপোর্ট চ্যাট'), ['admin', 'manager', 'support']],
+    ['/admin/guides', L(lang, 'City guides', 'শহর গাইড'), ['admin', 'manager']],
     ['/admin/offers', L(lang, 'Offers', 'অফার'), ['admin', 'manager']],
     ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
   ].filter(([, , roles]) => !roles || !role || roles.includes(role));
@@ -810,6 +811,124 @@ export function AdminChatPage() {
                 </button>
               </form>
             </>
+          )}
+        </div>
+      </div>
+    </AdminShell>
+  );
+}
+
+export function AdminGuidesPage() {
+  const { lang, num } = useApp();
+  const admin = useAdmin();
+  const [guides, setGuides] = useState(null);
+  const [selected, setSelected] = useState('');
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await admin.call('/api/admin/guides');
+      setGuides(rows);
+      setError('');
+      return rows;
+    } catch (err) { setError(apiErrorText(err, lang)); return []; }
+  }, [admin, lang]);
+  useEffect(() => { if (admin.staff) load(); }, [admin.staff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openGuide = (guide) => {
+    setSelected(guide.slug);
+    setForm({
+      titleEn: guide.titleEn, titleBn: guide.titleBn,
+      taglineEn: guide.taglineEn, taglineBn: guide.taglineBn,
+      bestTimeEn: guide.bestTimeEn, bestTimeBn: guide.bestTimeBn,
+      bodyEn: guide.bodyEn.join('\n\n'), bodyBn: guide.bodyBn.join('\n\n'),
+      status: guide.status,
+    });
+    setNotice('');
+  };
+  const save = async (status) => {
+    setError(''); setNotice('');
+    try {
+      const data = await admin.call(`/api/admin/guides/${selected}`, {
+        method: 'PATCH', body: { ...form, status },
+      });
+      setNotice(status === 'published'
+        ? L(lang, 'Guide published — the public city page now shows it.',
+          'গাইড প্রকাশিত — পাবলিক শহর পৃষ্ঠায় এখন দেখাচ্ছে।')
+        : L(lang, 'Draft saved — the public site does not show this guide.',
+          'খসড়া সংরক্ষিত — পাবলিক সাইটে এই গাইড দেখাচ্ছে না।'));
+      setForm({ ...form, status: data.guide.status });
+      await load();
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  };
+
+  const published = (guides || []).filter((g) => g.status === 'published').length;
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'City-guide editor', 'শহর গাইড সম্পাদক')}
+      sub={L(lang, 'English and Bangla guides for all 25 cities. Drafts stay hidden; published guides appear on the public city pages.',
+        'সব ২৫ শহরের ইংরেজি ও বাংলা গাইড। খসড়া লুকানো থাকে; প্রকাশিত গাইড পাবলিক শহর পৃষ্ঠায় দেখায়।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      {notice ? <div className="notice" style={{ marginBottom: 16 }}>{notice}</div> : null}
+      <p className="form-note">
+        {num(published)}/{num(guides?.length || 0)} {L(lang, 'guides published', 'গাইড প্রকাশিত')}
+      </p>
+      <div className="chat-admin-grid">
+        <div className="panel">
+          {!guides ? <p className="form-note">{L(lang, 'Loading…', 'লোড হচ্ছে…')}</p> : null}
+          {(guides || []).map((g) => (
+            <button key={g.slug} type="button"
+              className={`chat-thread-row${selected === g.slug ? ' on' : ''}`}
+              onClick={() => openGuide(g)}>
+              <span className="chat-thread-top">
+                <strong>{lang === 'bn' ? g.titleBn : g.titleEn}</strong>
+                <span className={`pay-pill ${g.status === 'published' ? 'pay-verified' : 'pay-pending_verification'}`}>
+                  {g.status === 'published' ? L(lang, 'Published', 'প্রকাশিত') : L(lang, 'Draft', 'খসড়া')}
+                </span>
+              </span>
+              <span className="muted-sm">{g.slug}</span>
+            </button>
+          ))}
+        </div>
+        <div className="panel">
+          {!form ? (
+            <p className="form-note">{L(lang, 'Choose a city guide to edit.', 'সম্পাদনার জন্য একটি শহর গাইড বেছে নিন।')}</p>
+          ) : (
+            <form className="form offer-form" onSubmit={(e) => { e.preventDefault(); save(form.status); }}>
+              <h2>{selected}</h2>
+              <label className="offer-wide">{L(lang, 'Title (English)', 'শিরোনাম (ইংরেজি)')}
+                <input value={form.titleEn} onChange={set('titleEn')} /></label>
+              <label className="offer-wide">{L(lang, 'Title (Bangla)', 'শিরোনাম (বাংলা)')}
+                <input value={form.titleBn} onChange={set('titleBn')} /></label>
+              <label className="offer-wide">{L(lang, 'Tagline (English)', 'ট্যাগলাইন (ইংরেজি)')}
+                <input value={form.taglineEn} onChange={set('taglineEn')} /></label>
+              <label className="offer-wide">{L(lang, 'Tagline (Bangla)', 'ট্যাগলাইন (বাংলা)')}
+                <input value={form.taglineBn} onChange={set('taglineBn')} /></label>
+              <label className="offer-wide">{L(lang, 'Best time (English)', 'সেরা সময় (ইংরেজি)')}
+                <input value={form.bestTimeEn} onChange={set('bestTimeEn')} /></label>
+              <label className="offer-wide">{L(lang, 'Best time (Bangla)', 'সেরা সময় (বাংলা)')}
+                <input value={form.bestTimeBn} onChange={set('bestTimeBn')} /></label>
+              <label className="offer-wide">
+                {L(lang, 'Body (English) — blank line between paragraphs', 'মূল লেখা (ইংরেজি) — অনুচ্ছেদের মাঝে খালি লাইন')}
+                <textarea rows="7" value={form.bodyEn} onChange={set('bodyEn')} /></label>
+              <label className="offer-wide">
+                {L(lang, 'Body (Bangla) — blank line between paragraphs', 'মূল লেখা (বাংলা) — অনুচ্ছেদের মাঝে খালি লাইন')}
+                <textarea rows="7" value={form.bodyBn} onChange={set('bodyBn')} /></label>
+              <div className="booking-actions">
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => save('draft')}>
+                  {L(lang, 'Save as draft', 'খসড়া হিসেবে সংরক্ষণ')}
+                </button>
+                <button type="button" className="btn btn-gold btn-sm" onClick={() => save('published')}>
+                  {L(lang, 'Publish guide', 'গাইড প্রকাশ করুন')}
+                </button>
+                <a className="btn btn-outline btn-sm" href={`/city/${selected}`} target="_blank" rel="noreferrer">
+                  {L(lang, 'View city page', 'শহর পৃষ্ঠা দেখুন')}
+                </a>
+              </div>
+            </form>
           )}
         </div>
       </div>

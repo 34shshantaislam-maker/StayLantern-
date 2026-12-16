@@ -204,3 +204,16 @@ const chatMessageSchema = new mongoose.Schema({
 }, { timestamps: true });
 export const ChatMessage = mongoose.models.ChatMessage
   || mongoose.model('ChatMessage', chatMessageSchema);
+
+const managedGuideSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  slug: { type: String, unique: true, index: true }, citySlug: String,
+  titleEn: String, titleBn: String, taglineEn: String, taglineBn: String,
+  bestTimeEn: String, bestTimeBn: String,
+  attractions: [{ nameEn: String, nameBn: String, distanceKm: Number }],
+  image: String, bodyEn: [String], bodyBn: [String],
+  status: { type: String, enum: ['draft', 'published'], default: 'published', index: true },
+  updatedAt: String,
+}, { timestamps: true });
+export const ManagedGuide = mongoose.models.ManagedGuide
+  || mongoose.model('ManagedGuide', managedGuideSchema);

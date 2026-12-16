@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { cities, hotels, reviews, guides, cityBySlug } from '../../../shared/seed.js';
 import { useApp } from '../context.jsx';
 import { Photo, HotelCard, CityCard, SectionHead, imgUrl, Stars } from '../components.jsx';
+import { api } from '../api.js';
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -73,7 +74,13 @@ export function HomePage() {
   const top = useMemo(() => [...hotels].sort((a, b) => b.rating - a.rating).slice(0, 6), []);
   const popularCities = useMemo(() => cities.filter((c) => c.popular), []);
   const guestReviews = useMemo(() => reviews.filter((r) => r.rating >= 9.5).slice(0, 3), []);
-  const guideTeaser = useMemo(() => guides.slice(0, 3), []);
+  const [liveGuides, setLiveGuides] = useState(null);
+  useEffect(() => {
+    api('/api/guides').then((rows) => { if (Array.isArray(rows)) setLiveGuides(rows); })
+      .catch(() => setLiveGuides(null));
+  }, []);
+  const guideTeaser = useMemo(
+    () => (liveGuides ?? guides).slice(0, 3), [liveGuides]);
 
   return (
     <>
