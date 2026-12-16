@@ -16,6 +16,9 @@ import {
 import { authUser } from './auth.js';
 import { requireStaff, ALL_STAFF, scoped, inScope } from './staff.js';
 import { publicCatalog, adminCatalog, searchCatalog, upsertOverride } from './catalog.js';
+import {
+  ensureOffers, publicOffers, normalizeOffer, loyaltyContext, OFFER_TYPES,
+} from './offers.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -104,7 +107,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     const seed = req.query.hotel ? reviewsForHotel(req.query.hotel) : reviews;
     res.json([...own, ...seed]);
   }));
-  app.get('/api/offers', (req, res) => res.json(offers));
+  app.get('/api/offers', wrap(async (req, res) => res.json(await publicOffers(store))));
   app.get('/api/guides', (req, res) => res.json(guides));
   app.get('/api/guides/:slug', (req, res) => {
     const guide = guides.find((g) => g.slug === req.params.slug);
@@ -249,7 +252,9 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
 
   app.post('/api/bookings/quote', wrap(async (req, res) => {
     const stay = parseStay(req.body || {}, await publicCatalog(store));
-    const quote = quoteStay(stay, req.body?.couponCode);
+    const auth = authUser(req);
+    const quote = quoteStay(stay, req.body?.couponCode, await ensureOffers(store),
+      await loyaltyContext(store, auth ? { id: auth.sub, email: auth.email } : null));
     const availableRooms = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
     return res.json({ ...quote, availableRooms, soldOut: availableRooms < stay.roomsCount });
   }));
@@ -260,7 +265,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     if (!EMAIL_RE.test(guestEmail || '')) return res.status(400).json({ error: 'Enter a valid email address' });
     if (!guestPhone?.trim()) return res.status(400).json({ error: 'Phone number is required' });
     const auth = authUser(req);
-    const booking = await createBookingRecord(store, req.body, auth ? { id: auth.sub } : null);
+    const booking = await createBookingRecord(store, req.body, auth ? { id: auth.sub, email: auth.email } : null);
     return res.status(201).json({
       booking: publicBooking(booking),
       note: 'Room held for 48 hours. Pay the 20% advance to confirm.',
@@ -835,6 +840,67 @@ ${record.details}`,
     }
     const updated = await store.update('staffInvites', invite.id, { status: 'revoked' });
     return res.json({ invite: updated });
+  }));
+
+  // ---------- Offers engine (admin) ----------
+  app.get('/api/admin/offers', adminManager, wrap(async (req, res) => {
+    const rows = await ensureOffers(store);
+    return res.json(rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+  }));
+
+  const offerPatch = (body, existing = {}) => {
+    const merged = normalizeOffer({ ...existing, ...body, id: existing.id });
+    if (!/^[A-Z0-9_-]{3,32}$/.test(merged.code)) {
+      throw Object.assign(new Error('Code must be 3–32 letters, numbers, - or _'), { status: 400 });
+    }
+    if (!OFFER_TYPES.includes(merged.type)) {
+      throw Object.assign(new Error('Choose an offer type'), { status: 400 });
+    }
+    if (!(merged.pct > 0 && merged.pct <= 90)) {
+      throw Object.assign(new Error('Discount must be between 1% and 90%'), { status: 400 });
+    }
+    if (!merged.titleEn.trim()) {
+      throw Object.assign(new Error('English title is required'), { status: 400 });
+    }
+    if (merged.validFrom > merged.validTill) {
+      throw Object.assign(new Error('Start date must be before the expiry date'), { status: 400 });
+    }
+    if (merged.citySlug && !cityBySlug(merged.citySlug)) {
+      throw Object.assign(new Error('Choose a valid city'), { status: 400 });
+    }
+    if (merged.hotelSlug && !hotelBySlug(merged.hotelSlug)) {
+      throw Object.assign(new Error('Choose a valid hotel'), { status: 400 });
+    }
+    return merged;
+  };
+
+  app.post('/api/admin/offers', adminManager, wrap(async (req, res) => {
+    const rows = await ensureOffers(store);
+    const offer = offerPatch(req.body || {});
+    if (rows.some((o) => o.code === offer.code)) {
+      return res.status(409).json({ error: `Code ${offer.code} already exists` });
+    }
+    const created = await store.insert('offers', { ...offer, usedCount: 0 });
+    return res.status(201).json({ offer: created });
+  }));
+
+  app.patch('/api/admin/offers/:id', adminManager, wrap(async (req, res) => {
+    const rows = await ensureOffers(store);
+    const existing = rows.find((o) => o.id === req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Offer not found' });
+    const offer = offerPatch(req.body || {}, existing);
+    if (rows.some((o) => o.id !== existing.id && o.code === offer.code)) {
+      return res.status(409).json({ error: `Code ${offer.code} already exists` });
+    }
+    const updated = await store.update('offers', existing.id, { ...offer, usedCount: existing.usedCount });
+    return res.json({ offer: updated });
+  }));
+
+  app.delete('/api/admin/offers/:id', adminManager, wrap(async (req, res) => {
+    await ensureOffers(store);
+    const removed = await store.remove('offers', req.params.id);
+    if (!removed) return res.status(404).json({ error: 'Offer not found' });
+    return res.json({ ok: true });
   }));
 
   // __FEATURE_ROUTES__

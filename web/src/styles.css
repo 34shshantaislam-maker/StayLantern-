@@ -367,3 +367,11 @@ main { min-height: 60vh; }
 .staff-row { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; display: grid; gap: 12px; background: #fffdf7; }
 .staff-edit { display: grid; gap: 10px; justify-items: start; }
 .staff-edit select { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); font-size: 14.5px; background: #fff; max-width: 100%; }
+
+.offer-form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.offer-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.offer-form input, .offer-form select, .offer-form textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); font-size: 14.5px; background: #fffdf7; color: var(--ink); width: 100%; box-sizing: border-box; }
+.offer-wide { display: grid; gap: 6px; }
+.staff-row.is-hidden { opacity: .6; }
+@media (max-width: 860px) { .offer-form-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .offer-form-grid { grid-template-columns: 1fr; } }

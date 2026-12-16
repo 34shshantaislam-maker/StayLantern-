@@ -33,6 +33,7 @@ export function AdminShell({ title, sub, children, admin }) {
     ['/admin', L(lang, 'Dashboard', 'ড্যাশবোর্ড'), null],
     ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
+    ['/admin/offers', L(lang, 'Offers', 'অফার'), ['admin', 'manager']],
     ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
   ].filter(([, , roles]) => !roles || !role || roles.includes(role));
   return (
@@ -537,6 +538,149 @@ export function AdminStaffPage() {
             </tbody>
           </table>
         </div>
+      </div>
+    </AdminShell>
+  );
+}
+
+const EMPTY_OFFER = {
+  code: '', type: 'coupon', pct: 10, titleEn: '', titleBn: '', descEn: '', descBn: '',
+  minNights: 1, validFrom: '', validTill: '', maxDiscountUsd: 0, usageLimit: 0,
+  active: true, citySlug: '', country: '', earlyBirdDays: 0, loyaltyMinBookings: 1,
+  weekendOnly: false,
+};
+
+export function AdminOffersPage() {
+  const { lang, money, num } = useApp();
+  const admin = useAdmin();
+  const [offers, setOffers] = useState(null);
+  const [form, setForm] = useState(EMPTY_OFFER);
+  const [editingId, setEditingId] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const set = (k) => (e) => setForm({
+    ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value,
+  });
+
+  const load = useCallback(async () => {
+    try { setOffers(await admin.call('/api/admin/offers')); setError(''); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang]);
+  useEffect(() => { if (admin.staff) load(); }, [admin.staff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = async (e) => {
+    e.preventDefault(); setError(''); setNotice('');
+    const body = {
+      ...form, pct: Number(form.pct), minNights: Number(form.minNights),
+      maxDiscountUsd: Number(form.maxDiscountUsd) || 0,
+      usageLimit: Number(form.usageLimit) || 0,
+      earlyBirdDays: Number(form.earlyBirdDays) || 0,
+      loyaltyMinBookings: Number(form.loyaltyMinBookings) || 0,
+      validFrom: form.validFrom || undefined, validTill: form.validTill || undefined,
+    };
+    try {
+      if (editingId) await admin.call(`/api/admin/offers/${editingId}`, { method: 'PATCH', body });
+      else await admin.call('/api/admin/offers', { method: 'POST', body });
+      setNotice(L(lang, 'Offer saved — the public offers page and booking coupons now use it.',
+        'অফার সংরক্ষিত — পাবলিক অফার পৃষ্ঠা ও বুকিং কুপন এখন এটি ব্যবহার করবে।'));
+      setForm(EMPTY_OFFER); setEditingId('');
+      await load();
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  };
+  const act = async (fn, ok) => {
+    setError(''); setNotice('');
+    try { await fn(); setNotice(ok); await load(); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  };
+
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'Offers engine', 'অফার ইঞ্জিন')}
+      sub={L(lang, 'Coupon, seasonal, early-bird and loyalty offers with expiry, usage limit, minimum nights and discount cap.',
+        'মেয়াদ, ব্যবহার সীমা, ন্যূনতম রাত ও ছাড়ের সর্বোচ্চ সীমাসহ কুপন, মৌসুমি, আর্লি বার্ড ও লয়ালটি অফার।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      {notice ? <div className="notice" style={{ marginBottom: 16 }}>{notice}</div> : null}
+      <div className="panel">
+        <h2>{editingId ? L(lang, 'Edit offer', 'অফার সম্পাদনা') : L(lang, 'New offer', 'নতুন অফার')}</h2>
+        <form className="form offer-form" onSubmit={submit}>
+          <div className="offer-form-grid">
+            <label>{L(lang, 'Code', 'কোড')}<input required value={form.code} onChange={set('code')} placeholder="SAVE15" /></label>
+            <label>{L(lang, 'Type', 'ধরন')}
+              <select value={form.type} onChange={set('type')}>
+                <option value="coupon">{L(lang, 'Coupon', 'কুপন')}</option>
+                <option value="seasonal">{L(lang, 'Seasonal', 'মৌসুমি')}</option>
+                <option value="early-bird">{L(lang, 'Early bird', 'আর্লি বার্ড')}</option>
+                <option value="loyalty">{L(lang, 'Loyalty', 'লয়ালটি')}</option>
+              </select></label>
+            <label>{L(lang, 'Discount %', 'ছাড় %')}<input type="number" min="1" max="90" required value={form.pct} onChange={set('pct')} /></label>
+            <label>{L(lang, 'Min nights', 'ন্যূনতম রাত')}<input type="number" min="1" value={form.minNights} onChange={set('minNights')} /></label>
+            <label>{L(lang, 'Max discount USD (0 = no cap)', 'সর্বোচ্চ ছাড় USD (০ = সীমা নেই)')}<input type="number" min="0" value={form.maxDiscountUsd} onChange={set('maxDiscountUsd')} /></label>
+            <label>{L(lang, 'Usage limit (0 = unlimited)', 'ব্যবহার সীমা (০ = অসীম)')}<input type="number" min="0" value={form.usageLimit} onChange={set('usageLimit')} /></label>
+            <label>{L(lang, 'Valid from', 'শুরু')}<input type="date" value={form.validFrom || ''} onChange={set('validFrom')} /></label>
+            <label>{L(lang, 'Valid till (expiry)', 'মেয়াদ শেষ')}<input type="date" value={form.validTill || ''} onChange={set('validTill')} /></label>
+            <label>{L(lang, 'Early-bird days ahead', 'আর্লি বার্ড কত দিন আগে')}<input type="number" min="0" value={form.earlyBirdDays} onChange={set('earlyBirdDays')} /></label>
+            <label>{L(lang, 'Loyalty: past verified bookings', 'লয়ালটি: আগের যাচাইকৃত বুকিং')}<input type="number" min="0" value={form.loyaltyMinBookings} onChange={set('loyaltyMinBookings')} /></label>
+            <label>{L(lang, 'Only city slug (optional)', 'শুধু শহর স্লাগ (ঐচ্ছিক)')}<input value={form.citySlug} onChange={set('citySlug')} placeholder="dhaka" /></label>
+            <label>{L(lang, 'Only country (optional)', 'শুধু দেশ (ঐচ্ছিক)')}<input value={form.country} onChange={set('country')} placeholder="Bangladesh" /></label>
+          </div>
+          <label className="offer-wide">{L(lang, 'Title (English)', 'শিরোনাম (ইংরেজি)')}<input required value={form.titleEn} onChange={set('titleEn')} /></label>
+          <label className="offer-wide">{L(lang, 'Title (Bangla)', 'শিরোনাম (বাংলা)')}<input value={form.titleBn} onChange={set('titleBn')} /></label>
+          <label className="offer-wide">{L(lang, 'Description (English)', 'বিবরণ (ইংরেজি)')}<textarea rows="2" value={form.descEn} onChange={set('descEn')} /></label>
+          <label className="offer-wide">{L(lang, 'Description (Bangla)', 'বিবরণ (বাংলা)')}<textarea rows="2" value={form.descBn} onChange={set('descBn')} /></label>
+          <div className="booking-actions">
+            <label className="live-switch"><input type="checkbox" checked={form.active} onChange={set('active')} />
+              {L(lang, 'Active', 'সক্রিয়')}</label>
+            <label className="live-switch"><input type="checkbox" checked={form.weekendOnly} onChange={set('weekendOnly')} />
+              {L(lang, 'Weekend check-in only', 'শুধু সাপ্তাহিক ছুটিতে চেক-ইন')}</label>
+            <button type="submit" className="btn btn-gold btn-sm">
+              {editingId ? L(lang, 'Save offer', 'অফার সংরক্ষণ') : L(lang, 'Create offer', 'অফার তৈরি করুন')}
+            </button>
+            {editingId ? (
+              <button type="button" className="btn btn-outline btn-sm"
+                onClick={() => { setEditingId(''); setForm(EMPTY_OFFER); }}>
+                {L(lang, 'Cancel edit', 'সম্পাদনা বাতিল')}
+              </button>
+            ) : null}
+          </div>
+        </form>
+      </div>
+
+      <div className="panel">
+        <h2>{L(lang, 'All offers', 'সব অফার')} ({num(offers?.length || 0)})</h2>
+        {!offers ? <p className="form-note">{L(lang, 'Loading…', 'লোড হচ্ছে…')}</p> : null}
+        {(offers || []).map((o) => (
+          <article key={o.id} className={`staff-row${o.active ? '' : ' is-hidden'}`}>
+            <div>
+              <strong>{o.code}</strong> <span className="pay-pill pay-pending_verification">{o.type}</span>{' '}
+              <span className="pay-pill pay-verified">-{num(o.pct)}%</span>{' '}
+              {!o.active ? <span className="pay-pill pay-rejected">{L(lang, 'Inactive', 'নিষ্ক্রিয়')}</span> : null}
+              <br />{lang === 'bn' ? o.titleBn : o.titleEn}
+              <br /><span className="muted-sm">
+                {num(o.minNights)}+ {L(lang, 'nights', 'রাত')} · {o.validFrom} → {o.validTill}
+                {o.maxDiscountUsd > 0 ? ` · ${L(lang, 'cap', 'সর্বোচ্চ')} ${money(o.maxDiscountUsd)}` : ''}
+                {' · '}{L(lang, 'used', 'ব্যবহৃত')} {num(o.usedCount)}{o.usageLimit ? `/${num(o.usageLimit)}` : ''}
+                {o.citySlug ? ` · ${o.citySlug}` : ''}{o.country ? ` · ${o.country}` : ''}
+              </span>
+            </div>
+            <div className="booking-actions">
+              <button type="button" className="btn btn-outline btn-sm"
+                onClick={() => { setEditingId(o.id); setForm({ ...EMPTY_OFFER, ...o }); window.scrollTo(0, 0); }}>
+                {L(lang, 'Edit', 'সম্পাদনা')}
+              </button>
+              <button type="button" className="btn btn-outline btn-sm"
+                onClick={() => act(() => admin.call(`/api/admin/offers/${o.id}`,
+                  { method: 'PATCH', body: { active: !o.active } }),
+                o.active ? L(lang, 'Offer deactivated.', 'অফার নিষ্ক্রিয়।') : L(lang, 'Offer activated.', 'অফার সক্রিয়।'))}>
+                {o.active ? L(lang, 'Deactivate', 'নিষ্ক্রিয় করুন') : L(lang, 'Activate', 'সক্রিয় করুন')}
+              </button>
+              <button type="button" className="btn btn-outline btn-sm btn-danger"
+                onClick={() => act(() => admin.call(`/api/admin/offers/${o.id}`, { method: 'DELETE' }),
+                  L(lang, 'Offer deleted.', 'অফার মুছে গেছে।'))}>
+                {L(lang, 'Delete', 'মুছুন')}
+              </button>
+            </div>
+          </article>
+        ))}
       </div>
     </AdminShell>
   );

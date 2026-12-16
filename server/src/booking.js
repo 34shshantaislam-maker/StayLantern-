@@ -6,6 +6,7 @@ import {
   hotelBySlug, cityBySlug, roomsForHotel, offers, POLICY,
 } from '../../shared/seed.js';
 import { queueEmail } from './email.js';
+import { ensureOffers, findOffer, validateOffer, loyaltyContext } from './offers.js';
 
 export const TAX_PCT = 10; // included in the nightly rate, shown in breakdown
 const DAY = 864e5;
@@ -53,31 +54,19 @@ export function parseStay(body = {}, catalog = null) {
   return { hotel, room, checkin, checkout, nights, guests, roomsCount };
 }
 
-export function validateCoupon(code, { hotel, room, nights, checkin }) {
+export function validateCoupon(code, stay, offerList = null, context = {}) {
   if (!code) return null;
-  const offer = offers.find((o) => o.code === String(code).trim().toUpperCase());
-  if (!offer) throw fail('This coupon code is not valid');
-  if (nights < offer.minNights) throw fail(`${offer.code} needs at least ${offer.minNights} nights`);
-  if (offer.validTill < isoDay(new Date())) throw fail(`${offer.code} has expired`);
-  const city = cityBySlug(hotel.citySlug);
-  if (offer.code === 'BANGLA25' && city.country !== 'Bangladesh') {
-    throw fail('BANGLA25 is for hotels in Bangladesh');
-  }
-  if (offer.code === 'HONEYMOON15' && !['suite', 'presidential'].includes(room.type)) {
-    throw fail('HONEYMOON15 is for Suite and Presidential rooms');
-  }
-  if (offer.code === 'EARLY20' && daysUntil(checkin) < 30) {
-    throw fail('EARLY20 needs booking 30 or more days before check-in');
-  }
-  if (offer.code === 'LONGSTAY18' && nights < 7) throw fail('LONGSTAY18 needs 7 or more nights');
-  return offer;
+  const list = offerList || offers.map((o) => ({ usedCount: 0, active: true, ...o }));
+  const offer = findOffer(list, code);
+  return validateOffer(offer, stay, context);
 }
 
-export function quoteStay(stay, couponCode) {
+export function quoteStay(stay, couponCode, offerList = null, context = {}) {
   const { hotel, room, nights, roomsCount, checkin } = stay;
-  const offer = validateCoupon(couponCode, stay);
+  const offer = validateCoupon(couponCode, stay, offerList, context);
   const subtotalUsd = round2(room.priceUsd * nights * roomsCount);
-  const discountUsd = offer ? round2(subtotalUsd * offer.pct / 100) : 0;
+  let discountUsd = offer ? round2(subtotalUsd * offer.pct / 100) : 0;
+  if (offer?.maxDiscountUsd > 0) discountUsd = Math.min(discountUsd, offer.maxDiscountUsd);
   const totalUsd = round2(subtotalUsd - discountUsd);
   const taxIncludedUsd = round2(totalUsd * TAX_PCT / (100 + TAX_PCT));
   const advanceUsd = round2(totalUsd * POLICY.advancePct / 100);
@@ -86,6 +75,7 @@ export function quoteStay(stay, couponCode) {
     checkin, checkout: stay.checkout, nights, guests: stay.guests, roomsCount,
     pricePerNightUsd: room.priceUsd, subtotalUsd,
     couponCode: offer?.code || '', discountPct: offer?.pct || 0, discountUsd,
+    offerType: offer?.type || '',
     totalUsd, taxPct: TAX_PCT, taxIncludedUsd,
     advanceUsd, dueAtCheckinUsd: round2(totalUsd - advanceUsd),
     breakfastIncluded: true,
@@ -119,7 +109,8 @@ export async function availabilityFor(store, room, checkin, checkout) {
 export async function createBookingRecord(store, input, user = null) {
   const { publicCatalog } = await import('./catalog.js');
   const stay = parseStay(input, await publicCatalog(store));
-  const quote = quoteStay(stay, input.couponCode);
+  const offerList = await ensureOffers(store);
+  const quote = quoteStay(stay, input.couponCode, offerList, await loyaltyContext(store, user));
   const available = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
   if (available < stay.roomsCount) {
     throw fail('Sold out for these dates. Join the waitlist and we will email you if a room opens.', 409);
@@ -139,6 +130,10 @@ export async function createBookingRecord(store, input, user = null) {
     refundUsd: 0, refundStatus: 'none',
     createdAt: new Date().toISOString(),
   });
+  if (quote.couponCode) {
+    const used = offerList.find((o) => o.code === quote.couponCode);
+    if (used) await store.update('offers', used.id, { usedCount: (used.usedCount || 0) + 1 });
+  }
   await queueEmail(store, {
     to: booking.guestEmail, lang: booking.lang, template: 'booking_created', relatedId: booking.id,
     data: emailData(booking),
@@ -194,6 +189,14 @@ export function bookingAccess(req, booking, email) {
 }
 
 export async function cancelBooking(store, booking) {
+  if (booking.couponCode) {
+    try {
+      const offer = await store.findOne('offers', (o) => o.code === booking.couponCode);
+      if (offer && offer.usedCount > 0) {
+        await store.update('offers', offer.id, { usedCount: offer.usedCount - 1 });
+      }
+    } catch { /* offers collection not present in older stores */ }
+  }
   const refundUsd = refundFor(booking);
   const updated = await store.update('bookings', booking.id, {
     status: 'cancelled', cancelledAt: new Date().toISOString(),

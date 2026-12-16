@@ -169,3 +169,18 @@ const staffInviteSchema = new mongoose.Schema({
 }, { timestamps: true });
 export const StaffInvite = mongoose.models.StaffInvite
   || mongoose.model('StaffInvite', staffInviteSchema);
+
+const managedOfferSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  code: { type: String, unique: true, index: true },
+  type: { type: String, enum: ['coupon', 'seasonal', 'early-bird', 'loyalty'], default: 'coupon' },
+  pct: Number, titleEn: String, titleBn: String, descEn: String, descBn: String,
+  minNights: Number, validFrom: String, validTill: String,
+  maxDiscountUsd: Number, usageLimit: Number, usedCount: Number,
+  active: { type: Boolean, default: true },
+  citySlug: String, hotelSlug: String, country: String, roomTypes: [String],
+  earlyBirdDays: Number, loyaltyMinBookings: Number, weekendOnly: Boolean,
+  createdAt: String,
+}, { timestamps: true });
+export const ManagedOffer = mongoose.models.ManagedOffer
+  || mongoose.model('ManagedOffer', managedOfferSchema);

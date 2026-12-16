@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { offers, cities, hotels, rooms } from '../../../shared/seed.js';
 import { useApp, CONTACT } from '../context.jsx';
@@ -271,9 +271,21 @@ export function RefundPage() {
   );
 }
 
+const OFFER_TYPE_LABEL = {
+  coupon: ['Coupon', 'কুপন'], seasonal: ['Seasonal', 'মৌসুমি'],
+  'early-bird': ['Early bird', 'আর্লি বার্ড'], loyalty: ['Loyalty', 'লয়ালটি'],
+};
+
 export function OffersPage() {
-  const { t, lang, num } = useApp();
+  const { t, lang, num, money } = useApp();
   const [copied, setCopied] = useState('');
+  // Live offers from the API when connected (admin-managed); seed otherwise.
+  const [liveOffers, setLiveOffers] = useState(null);
+  useEffect(() => {
+    api('/api/offers').then((rows) => { if (Array.isArray(rows)) setLiveOffers(rows); })
+      .catch(() => setLiveOffers(null));
+  }, []);
+  const shown = liveOffers ?? offers;
   const copy = async (code) => {
     try { await navigator.clipboard.writeText(code); } catch { /* clipboard unavailable */ }
     setCopied(code);
@@ -285,13 +297,19 @@ export function OffersPage() {
         <div className="wrap">
           <SectionHead title={t('offers')} sub={t('advanceNote')} linkTo="/hotels" linkLabel={t('hotels')} />
           <div className="grid grid-4">
-            {offers.map((o) => (
+            {shown.map((o) => (
               <article className="card offer-card" key={o.id}>
                 <span className="offer-pct">-{num(o.pct)}%</span>
+                <span className="pay-pill pay-pending_verification">
+                  {L(lang, ...(OFFER_TYPE_LABEL[o.type] || ['Coupon', 'কুপন']))}
+                </span>
                 <h3>{lang === 'bn' ? o.titleBn : o.titleEn}</h3>
                 <p style={{ color: 'var(--muted)' }}>{lang === 'bn' ? o.descBn : o.descEn}</p>
                 <p style={{ fontSize: 13.5, margin: 0 }}>
                   {num(o.minNights)}+ {t('nights')} · {L(lang, 'Valid till', 'মেয়াদ')} {o.validTill}
+                  {o.maxDiscountUsd > 0 ? ` · ${L(lang, 'up to', 'সর্বোচ্চ')} ${money(o.maxDiscountUsd)}` : ''}
+                  {o.earlyBirdDays > 0 ? ` · ${num(o.earlyBirdDays)}+ ${L(lang, 'days ahead', 'দিন আগে')}` : ''}
+                  {o.type === 'loyalty' ? ` · ${L(lang, 'log in, past guests', 'লগ ইন করুন, পুরনো অতিথি')}` : ''}
                 </p>
                 <button type="button" className="coupon" onClick={() => copy(o.code)} title={L(lang, 'Copy code', 'কোড কপি করুন')}>
                   {copied === o.code ? `✓ ${o.code}` : o.code}

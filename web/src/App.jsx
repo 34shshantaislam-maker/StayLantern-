@@ -11,7 +11,9 @@ import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import { api } from './api.js';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
-import { AdminDashboardPage, AdminCatalogPage, AdminStaffPage } from './pages/admin.jsx';
+import {
+  AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage,
+} from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
   OffersPage, CorporatePage, WeddingPage, NotFoundPage,
@@ -54,6 +56,7 @@ export default function App() {
           <Route path="/payment/:bookingId" element={<PaymentPage />} />
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/catalog" element={<AdminCatalogPage />} />
+          <Route path="/admin/offers" element={<AdminOffersPage />} />
           <Route path="/admin/staff" element={<AdminStaffPage />} />
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />
           <Route path="/my-bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />

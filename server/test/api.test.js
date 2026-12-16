@@ -555,3 +555,94 @@ test('hotel manager sees and edits only the assigned hotel', async () => {
   assert.equal(applied.data.applied, 'existing-account');
   assert.equal(applied.data.user.role, 'support');
 });
+
+test('offers engine: cap, usage limit, expiry, active switch and public list', async () => {
+  const admin = 'test-admin-token';
+  const created = await req('/api/admin/offers', {
+    method: 'POST', admin,
+    body: {
+      code: 'TESTCAP', type: 'coupon', pct: 50, titleEn: 'Test cap offer', titleBn: 'পরীক্ষা অফার',
+      minNights: 2, maxDiscountUsd: 20, usageLimit: 1, validTill: day(60),
+    },
+  });
+  assert.equal(created.status, 201);
+  const dup = await req('/api/admin/offers', {
+    method: 'POST', admin,
+    body: { code: 'TESTCAP', type: 'coupon', pct: 5, titleEn: 'Dup' },
+  });
+  assert.equal(dup.status, 409);
+  const publicList = await req('/api/offers');
+  assert.ok(publicList.data.some((o) => o.code === 'TESTCAP'));
+  assert.ok(publicList.data.some((o) => o.code === 'LOYAL10' && o.type === 'loyalty'));
+
+  const quote = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'suite', checkin: day(50), checkout: day(53), couponCode: 'TESTCAP' },
+  });
+  assert.equal(quote.status, 200);
+  assert.equal(quote.data.discountUsd, 20); // 50% capped at $20
+  const booked = await req('/api/bookings', {
+    method: 'POST',
+    body: {
+      hotelSlug: dhaka.slug, roomType: 'suite', checkin: day(50), checkout: day(53),
+      guestName: 'Cap Guest', guestEmail: 'cap@example.com', guestPhone: '01568244774',
+      couponCode: 'TESTCAP',
+    },
+  });
+  assert.equal(booked.status, 201);
+  const exhausted = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'suite', checkin: day(50), checkout: day(53), couponCode: 'TESTCAP' },
+  });
+  assert.equal(exhausted.status, 400);
+  assert.match(exhausted.data.error, /usage limit/);
+
+  const expired = await req('/api/admin/offers', {
+    method: 'POST', admin,
+    body: { code: 'OLDCODE', type: 'seasonal', pct: 10, titleEn: 'Old', validFrom: '2020-01-01', validTill: '2020-12-31' },
+  });
+  assert.equal(expired.status, 201);
+  assert.ok(!(await req('/api/offers')).data.some((o) => o.code === 'OLDCODE'));
+  const expiredQuote = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(50), checkout: day(52), couponCode: 'OLDCODE' },
+  });
+  assert.equal(expiredQuote.status, 400);
+
+  await req(`/api/admin/offers/${created.data.offer.id}`, {
+    method: 'PATCH', admin, body: { active: false },
+  });
+  assert.ok(!(await req('/api/offers')).data.some((o) => o.code === 'TESTCAP'));
+  const removed = await req(`/api/admin/offers/${expired.data.offer.id}`, { method: 'DELETE', admin });
+  assert.equal(removed.status, 200);
+});
+
+test('offers engine: early-bird and loyalty rules', async () => {
+  const tooSoon = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(10), checkout: day(12), couponCode: 'EARLY20' },
+  });
+  assert.equal(tooSoon.status, 400);
+  const early = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(45), checkout: day(47), couponCode: 'EARLY20' },
+  });
+  assert.equal(early.status, 200);
+  assert.equal(early.data.discountPct, 20);
+
+  const guestLoyalty = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(45), checkout: day(47), couponCode: 'LOYAL10' },
+  });
+  assert.equal(guestLoyalty.status, 400);
+  // The main test account has verified bookings, so loyalty unlocks for them.
+  const login = await req('/api/auth/login', {
+    method: 'POST', body: { email: userEmail, password: 'newpassword456' },
+  });
+  const loyalty = await req('/api/bookings/quote', {
+    method: 'POST', token: login.data.token,
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(45), checkout: day(47), couponCode: 'LOYAL10' },
+  });
+  assert.equal(loyalty.status, 200);
+  assert.equal(loyalty.data.offerType, 'loyalty');
+});
