@@ -1,21 +1,35 @@
-import React from 'react';
-import { Header, Footer, LanternLogo } from './components.jsx';
+import React, { useEffect } from 'react';
+import { Routes, Route, Link, useLocation } from 'react-router-dom';
+import { Header, Footer } from './components.jsx';
+import { HomePage } from './pages/home.jsx';
 import { useApp } from './context.jsx';
 
-export default function App() {
+function ScrollTop() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
+
+function NotFound() {
   const { t } = useApp();
   return (
+    <section className="section"><div className="wrap empty-state">
+      <h1>{t('notFound')}</h1><p>{t('notFoundBody')}</p>
+      <Link className="btn btn-gold" to="/">{t('backHome')}</Link>
+    </div></section>
+  );
+}
+
+export default function App() {
+  return (
     <>
+      <ScrollTop />
       <Header />
       <main>
-        <section className="hero">
-          <div className="hero-shade" />
-          <div className="wrap hero-inner">
-            <LanternLogo size={84} />
-            <h1>Stay<em>Lantern</em></h1>
-            <p className="hero-sub">{t('promise')} — {t('heroSub')}</p>
-          </div>
-        </section>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
       </main>
       <Footer />
     </>
