@@ -21,7 +21,14 @@ export function verifyPassword(password, stored) {
   return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
 }
 
-const secret = () => process.env.JWT_SECRET || 'staylantern-dev-secret-change-in-production';
+const secret = () => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw Object.assign(
+      new Error('JWT_SECRET must be set in production'), { status: 503 });
+  }
+  return 'staylantern-dev-only-secret';
+};
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 
 export function signToken(user, ttlSeconds = 7 * 24 * 3600) {

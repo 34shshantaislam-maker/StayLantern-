@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp, CONTACT } from '../context.jsx';
 import { useAuth } from '../auth.jsx';
 import { api, apiErrorText } from '../api.js';
-import { Photo, imgUrl } from '../components.jsx';
+import { Photo, imgUrl , HoneypotField } from '../components.jsx';
 
 const L = (lang, en, bn) => (lang === 'bn' ? bn : en);
 
@@ -148,7 +148,7 @@ export function SignupPage() {
   const { t, lang } = useApp();
   const { signup } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', website: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -182,6 +182,7 @@ export function SignupPage() {
           <input id="su-pass" type="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={set('password')} />
           <small className="form-note">{t('passwordHint')}</small>
         </div>
+        <HoneypotField value={form.website} onChange={set('website')} />
         {error ? <div className="notice warn">{error}</div> : null}
         <button type="submit" className="btn btn-gold btn-block" disabled={busy}>
           {busy ? t('working') : t('createAccount')}

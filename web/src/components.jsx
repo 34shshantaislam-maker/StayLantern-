@@ -269,3 +269,17 @@ export function SectionHead({ title, sub, linkTo, linkLabel }) {
     </div>
   );
 }
+
+// Hidden spam trap: real guests never see or fill this; bots that auto-fill
+// every field reveal themselves and the API rejects the submission.
+export function HoneypotField({ value, onChange }) {
+  return (
+    <div aria-hidden="true" style={{
+      position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden',
+    }}>
+      <label htmlFor="sl-website">Website</label>
+      <input id="sl-website" name="website" type="text" tabIndex={-1}
+        autoComplete="off" value={value} onChange={onChange} />
+    </div>
+  );
+}

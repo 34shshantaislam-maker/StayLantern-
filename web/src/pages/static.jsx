@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { offers, cities, hotels, rooms } from '../../../shared/seed.js';
 import { FAQS } from '../../../shared/seo.js';
 import { useApp, CONTACT } from '../context.jsx';
-import { Photo, SectionHead, imgUrl } from '../components.jsx';
+import { Photo, SectionHead, imgUrl, HoneypotField } from '../components.jsx';
 import { api, apiErrorText } from '../api.js';
 
 function PageHero({ title, sub, image }) {
@@ -62,7 +62,7 @@ export function AboutPage() {
 
 export function ContactForm({ defaultSubject = '' }) {
   const { t } = useApp();
-  const [form, setForm] = useState({ name: '', email: '', subject: defaultSubject, message: '' });
+  const [form, setForm] = useState({ name: '', email: '', subject: defaultSubject, message: '', website: '' });
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -111,6 +111,7 @@ export function ContactForm({ defaultSubject = '' }) {
         <textarea id="c-message" value={form.message} onChange={set('message')} />
         {errors.message ? <div className="field-error">{errors.message}</div> : null}
       </div>
+      <HoneypotField value={form.website} onChange={set('website')} />
       <button type="submit" className="btn btn-gold">{t('send')}</button>
     </form>
   );
@@ -306,7 +307,7 @@ function SpecialRequestForm({ kind }) {
   const [form, setForm] = useState({
     name: '', email: '', phone: '', company: '', eventType: '',
     citySlug: '', hotelSlug: '', date: '', guests: 50, roomsCount: 20,
-    budgetUsd: '', details: '',
+    budgetUsd: '', details: '', website: '',
   });
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -415,6 +416,7 @@ function SpecialRequestForm({ kind }) {
             : L(lang, 'Ballroom, guest rooms, honeymoon suite…', 'বলরুম, অতিথি রুম, হানিমুন সুইট…')} />
       </div>
       {error ? <div className="notice warn">{error}</div> : null}
+      <HoneypotField value={form.website} onChange={set('website')} />
       <button type="submit" className="btn btn-gold" disabled={busy}>
         {busy ? t('working') : L(lang, 'Send request', 'অনুরোধ পাঠান')}
       </button>

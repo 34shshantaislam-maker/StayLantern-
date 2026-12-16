@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import {
   cities, hotels, rooms, reviews, offers, guides, AMENITIES, COUNTS, POLICY,
   cityBySlug, hotelBySlug, hotelsInCity, roomsForHotel, reviewsForHotel, searchHotels,
@@ -22,6 +21,11 @@ import {
   ensureOffers, publicOffers, normalizeOffer, loyaltyContext, OFFER_TYPES,
 } from './offers.js';
 import { sitemapXml, robotsTxt, DEFAULT_SITE_URL } from '../../shared/seo.js';
+import {
+  securityHeaders, corsMiddleware, rateLimiter, sanitizeInputs, honeypot,
+  captchaConfig, verifyCaptcha, findDuplicateBooking, bookingVelocityExceeded,
+  activityLogger, buildBackup,
+} from './security.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -30,11 +34,17 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
   res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong. Please try again.' });
 });
 
-export function createApp(store = memoryStore(), { dbReady = false } = {}) {
+export function createApp(store = memoryStore(), { dbReady = false, rateLimits } = {}) {
   const app = express();
-  const origins = (process.env.CLIENT_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
-  app.use(cors(origins.length ? { origin: origins } : {}));
+  app.disable('x-powered-by');
+  if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+  app.use(securityHeaders);
+  app.use(corsMiddleware);
+  app.use(rateLimiter(rateLimits));
   app.use(express.json({ limit: '100kb' }));
+  app.use(sanitizeInputs);
+  app.use(honeypot);
+  app.use(activityLogger(store));
   app.locals.store = store;
   const staffOnly = requireStaff(store, ALL_STAFF);
   const adminManager = requireStaff(store, ['admin', 'manager']);
@@ -154,6 +164,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
   }
 
   app.post('/api/auth/signup', wrap(async (req, res) => {
+    await verifyCaptcha(req);
     const { name, email, phone, password, lang } = req.body || {};
     if (!name?.trim()) return res.status(400).json({ error: 'Your name is required' });
     if (!EMAIL_RE.test(email || '')) return res.status(400).json({ error: 'Enter a valid email address' });
@@ -281,6 +292,22 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     if (!guestName?.trim()) return res.status(400).json({ error: 'Guest name is required' });
     if (!EMAIL_RE.test(guestEmail || '')) return res.status(400).json({ error: 'Enter a valid email address' });
     if (!guestPhone?.trim()) return res.status(400).json({ error: 'Phone number is required' });
+    const duplicate = await findDuplicateBooking(store, {
+      email: guestEmail, hotelSlug: req.body?.hotelSlug, roomType: req.body?.roomType,
+      checkin: req.body?.checkin, checkout: req.body?.checkout,
+    });
+    if (duplicate) {
+      return res.status(409).json({
+        error: `You already have an active booking (${duplicate.id}) for this room and dates. `
+          + 'Open My bookings or the booking lookup instead of booking twice.',
+        bookingId: duplicate.id,
+      });
+    }
+    if (await bookingVelocityExceeded(store, guestEmail)) {
+      return res.status(429).json({
+        error: 'Too many bookings from this email in the last hour. Please wait or contact support.',
+      });
+    }
     const auth = authUser(req);
     const booking = await createBookingRecord(store, req.body, auth ? { id: auth.sub, email: auth.email } : null);
     return res.status(201).json({
@@ -578,6 +605,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
 
   // ---------- Corporate/group + wedding/event requests ----------
   app.post('/api/requests', wrap(async (req, res) => {
+    await verifyCaptcha(req);
     const b = req.body || {};
     if (!['corporate', 'wedding'].includes(b.kind)) {
       return res.status(400).json({ error: 'Request type must be corporate or wedding' });
@@ -1217,8 +1245,32 @@ ${record.details}`,
 
   // __FEATURE_ROUTES__
 
+  // ---------- Security config, activity log, backup ----------
+  app.get('/api/security/config', (req, res) => res.json({
+    ...captchaConfig(),
+    honeypot: true,
+    rateLimits: true,
+    note: 'Captcha activates when its secret key is set; until then honeypot + rate limits guard the forms.',
+  }));
+
+  app.get('/api/admin/activity', adminManager, wrap(async (req, res) => {
+    const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 200));
+    const rows = (await store.find('activityLog',
+      (r) => !req.query.action || r.action === req.query.action))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json({ total: rows.length, activity: rows.slice(0, limit) });
+  }));
+
+  app.get('/api/admin/backup', adminOnly, wrap(async (req, res) => {
+    const backup = await buildBackup(store);
+    res.setHeader('content-disposition',
+      `attachment; filename="staylantern-backup-${backup.exportedAt.slice(0, 10)}.json"`);
+    return res.json(backup);
+  }));
+
   // ---------- Contact ----------
   app.post('/api/contact', wrap(async (req, res) => {
+    await verifyCaptcha(req);
     const { name, email, subject, message, lang } = req.body || {};
     if (!name?.trim() || !message?.trim()) return res.status(400).json({ error: 'Name and message are required' });
     if (!EMAIL_RE.test(email || '')) return res.status(400).json({ error: 'Valid email is required' });

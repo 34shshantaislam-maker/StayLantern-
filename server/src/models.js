@@ -217,3 +217,11 @@ const managedGuideSchema = new mongoose.Schema({
 }, { timestamps: true });
 export const ManagedGuide = mongoose.models.ManagedGuide
   || mongoose.model('ManagedGuide', managedGuideSchema);
+
+const activityLogSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  actor: String, role: String, action: { type: String, index: true },
+  method: String, path: String, status: Number, ip: String, createdAt: String,
+}, { timestamps: true });
+export const ActivityLog = mongoose.models.ActivityLog
+  || mongoose.model('ActivityLog', activityLogSchema);
