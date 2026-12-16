@@ -107,8 +107,8 @@ export function HotelsPage() {
             <div className="filter-group">
               <span className="fg-title">{t('priceRange')}</span>
               <div className="range-row">
-                <input type="range" min={40} max={MAX_PRICE} step={5} value={maxPrice}
-                  onChange={(e) => setMaxPrice(Number(e.target.value))} aria-label={t('priceRange')} />
+                <input id="f-price" type="range" aria-label={t('priceRange')} min={40} max={MAX_PRICE} step={5} value={maxPrice}
+                  onChange={(e) => setMaxPrice(Number(e.target.value))} />
                 <strong>{money(maxPrice)}</strong>
               </div>
             </div>
@@ -149,9 +149,9 @@ export function HotelsPage() {
           <div>
             <div className="results-head">
               <h2>{num(results.length)} {t('results')}</h2>
-              <label>
+              <label htmlFor="f-sort">
                 <span style={{ marginRight: 8, fontWeight: 700 }}>{t('sortBy')}</span>
-                <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <select id="f-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
                   <option value="popular">{t('sortPopular')}</option>
                   <option value="price-low">{t('sortPriceLow')}</option>
                   <option value="price-high">{t('sortPriceHigh')}</option>

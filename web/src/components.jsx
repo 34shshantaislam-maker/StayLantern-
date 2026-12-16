@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useApp, CONTACT } from './context.jsx';
 import { useAuth } from './auth.jsx';
@@ -36,6 +36,12 @@ export function Header() {
   const { t, lang, setLang, currency, setCurrency } = useApp();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   const links = [
     ['/', t('home')], ['/hotels', t('hotels')], ['/cities', t('cities')],
     ['/offers', t('offers')], ['/corporate', t('corporate')], ['/wedding', t('wedding')],
@@ -43,17 +49,18 @@ export function Header() {
   return (
     <header className="site-header">
       <div className="wrap header-inner">
-        <Link to="/" className="brand" onClick={() => setOpen(false)}>
+        <Link to="/" className="brand" aria-label="StayLantern home" onClick={() => setOpen(false)}>
           <LanternLogo size={42} />
           <span className="brand-text">
             <strong>Stay<em>Lantern</em></strong>
             <small>{t('promise')}</small>
           </span>
         </Link>
-        <button className="nav-toggle" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="nav-toggle" aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-expanded={open} aria-controls="main-nav" onClick={() => setOpen(!open)}>
           <span /><span /><span />
         </button>
-        <nav className={`main-nav ${open ? 'open' : ''}`}>
+        <nav id="main-nav" aria-label="Main" className={`main-nav ${open ? 'open' : ''}`}>
           {links.map(([to, label]) => (
             <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
@@ -79,12 +86,12 @@ export function Header() {
           )}
           <div className="switchers">
             <div className="seg" role="group" aria-label={t('language')}>
-              <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
-              <button className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
+              <button type="button" aria-pressed={lang === 'en'} className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
+              <button type="button" aria-pressed={lang === 'bn'} className={lang === 'bn' ? 'on' : ''} onClick={() => setLang('bn')}>বাংলা</button>
             </div>
             <div className="seg" role="group" aria-label={t('currency')}>
-              <button className={currency === 'USD' ? 'on' : ''} onClick={() => setCurrency('USD')}>USD</button>
-              <button className={currency === 'BDT' ? 'on' : ''} onClick={() => setCurrency('BDT')}>BDT ৳</button>
+              <button type="button" aria-pressed={currency === 'USD'} className={currency === 'USD' ? 'on' : ''} onClick={() => setCurrency('USD')}>USD</button>
+              <button type="button" aria-pressed={currency === 'BDT'} className={currency === 'BDT' ? 'on' : ''} onClick={() => setCurrency('BDT')}>BDT ৳</button>
             </div>
           </div>
         </nav>
@@ -111,7 +118,7 @@ export function Footer() {
           </p>
         </div>
         <div>
-          <h4>{t('quickLinks')}</h4>
+          <h2>{t('quickLinks')}</h2>
           <ul>
             <li><Link to="/hotels">{t('hotels')}</Link></li>
             <li><Link to="/cities">{t('cities')}</Link></li>
@@ -121,7 +128,7 @@ export function Footer() {
           </ul>
         </div>
         <div>
-          <h4>{t('support')}</h4>
+          <h2>{t('support')}</h2>
           <ul>
             <li><Link to="/about">{t('about')}</Link></li>
             <li><Link to="/contact">{t('contact')}</Link></li>
@@ -135,7 +142,7 @@ export function Footer() {
           </ul>
         </div>
         <div>
-          <h4>StayLantern</h4>
+          <h2>StayLantern</h2>
           <ul className="footer-facts">
             <li>25 {t('cities').toLowerCase()} · 62 {t('hotels').toLowerCase()}</li>
             <li>248 {t('rooms').toLowerCase()}</li>
@@ -180,13 +187,14 @@ export function Photo({ src, alt, className = '', label = '', eager = false }) {
 }
 
 export function Stars({ n }) {
-  return <span className="stars" aria-label={`${n} star`}>{'★'.repeat(n)}<span className="stars-dim">{'★'.repeat(5 - n)}</span></span>;
+  return <span className="stars" role="img" aria-label={`${n} star hotel`}>{'★'.repeat(n)}<span className="stars-dim">{'★'.repeat(5 - n)}</span></span>;
 }
 
 export function RatingBadge({ rating, reviews }) {
   const { num } = useApp();
   return (
-    <span className="rating-badge">
+    <span className="rating-badge" role="img"
+      aria-label={reviews != null ? `Rated ${rating.toFixed(1)} out of 10 from ${reviews} reviews` : `Rated ${rating.toFixed(1)} out of 10`}>
       <strong>{num(rating.toFixed(1))}</strong>
       {reviews != null ? <small>({num(reviews)})</small> : null}
     </span>

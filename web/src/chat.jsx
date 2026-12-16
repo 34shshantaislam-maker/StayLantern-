@@ -21,6 +21,17 @@ export function ChatWidget() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const listRef = useRef(null);
+  const fabRef = useRef(null);
+  const closeChat = useCallback(() => {
+    setOpen(false);
+    fabRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') closeChat(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, closeChat]);
 
   const load = useCallback(async (peek = false) => {
     if (!thread?.id) return;
@@ -83,7 +94,8 @@ export function ChatWidget() {
   return (
     <div className="chat-widget">
       {open ? (
-        <section className="chat-panel" aria-label={L(lang, 'Live chat', 'লাইভ চ্যাট')}>
+        <section id="chat-panel" className="chat-panel" role="dialog"
+          aria-label={L(lang, 'Live chat', 'লাইভ চ্যাট')}>
           <header className="chat-head">
             <div>
               <strong>{L(lang, 'StayLantern support', 'StayLantern সাপোর্ট')}</strong>
@@ -91,7 +103,7 @@ export function ChatWidget() {
                 <a href={CONTACT.phoneHref}>{CONTACT.phone}</a></span>
             </div>
             <button type="button" aria-label={L(lang, 'Close chat', 'চ্যাট বন্ধ করুন')}
-              onClick={() => setOpen(false)}>×</button>
+              onClick={closeChat}>×</button>
           </header>
           {!thread ? (
             <form className="chat-start" onSubmit={start}>
@@ -113,7 +125,8 @@ export function ChatWidget() {
             </form>
           ) : (
             <>
-              <div className="chat-messages" ref={listRef}>
+              <div className="chat-messages" ref={listRef} role="log" aria-live="polite"
+                aria-label={L(lang, 'Chat messages', 'চ্যাট মেসেজ')}>
                 {messages.map((m) => (
                   <div key={m.id} className={`chat-msg ${m.sender}`}>
                     <span className="chat-msg-name">
@@ -144,8 +157,10 @@ export function ChatWidget() {
           )}
         </section>
       ) : null}
-      <button type="button" className="chat-fab" onClick={() => setOpen(!open)}
-        aria-label={L(lang, 'Open live chat', 'লাইভ চ্যাট খুলুন')}>
+      <button type="button" className="chat-fab" ref={fabRef} onClick={() => setOpen(!open)}
+        aria-expanded={open} aria-controls="chat-panel"
+        aria-label={open ? L(lang, 'Close live chat', 'লাইভ চ্যাট বন্ধ করুন')
+          : L(lang, 'Open live chat', 'লাইভ চ্যাট খুলুন')}>
         <span aria-hidden="true">💬</span> {L(lang, 'Chat', 'চ্যাট')}
         {unread > 0 ? <span className="chat-badge">{unread}</span> : null}
       </button>
