@@ -15,6 +15,7 @@ import {
 } from './booking.js';
 import { authUser } from './auth.js';
 import { requireStaff, ALL_STAFF, scoped, inScope } from './staff.js';
+import crypto from 'node:crypto';
 import { publicCatalog, adminCatalog, searchCatalog, upsertOverride } from './catalog.js';
 import {
   ensureOffers, publicOffers, normalizeOffer, loyaltyContext, OFFER_TYPES,
@@ -658,6 +659,10 @@ ${record.details}`,
         openRequests: staff.hotelSlugs ? null
           : (await store.find('requests', (r) => r.status === 'new')).length,
         waitingWaitlist: scoped(staff, await store.find('waitlist', (x) => x.status === 'waiting')).length,
+        openChats: ['admin', 'manager', 'support'].includes(staff.role)
+          ? (await store.find('chatThreads', (t) => t.status === 'open')).length : null,
+        unreadChats: ['admin', 'manager', 'support'].includes(staff.role)
+          ? (await store.find('chatThreads')).reduce((s, t) => s + (t.unreadStaff || 0), 0) : null,
       },
       recentBookings: bookings
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -901,6 +906,129 @@ ${record.details}`,
     const removed = await store.remove('offers', req.params.id);
     if (!removed) return res.status(404).json({ error: 'Offer not found' });
     return res.json({ ok: true });
+  }));
+
+  // ---------- Live chat: guest widget + support inbox ----------
+  // Guests get a per-thread token (only its hash is stored); logged-in users
+  // own their threads by account. Polling keeps it simple and free-hosting
+  // friendly — no websocket server needed.
+  const chatStaff = requireStaff(store, ['admin', 'manager', 'support']);
+  const hashToken = (t) => crypto.createHash('sha256').update(String(t || '')).digest('hex');
+  const publicThread = (t) => (t ? {
+    id: t.id, guestName: t.guestName, guestEmail: t.guestEmail, lang: t.lang,
+    status: t.status, unreadStaff: t.unreadStaff || 0, unreadGuest: t.unreadGuest || 0,
+    lastMessageAt: t.lastMessageAt, createdAt: t.createdAt,
+  } : null);
+  async function threadForGuest(req) {
+    const thread = await store.findOne('chatThreads', (t) => t.id === req.params.id);
+    if (!thread) return null;
+    const auth = authUser(req);
+    if (auth && thread.userId && thread.userId === auth.sub) return thread;
+    const token = req.body?.guestToken || req.query?.guestToken || req.headers['x-chat-token'];
+    if (token && hashToken(token) === thread.guestTokenHash) return thread;
+    return null;
+  }
+  async function addChatMessage(thread, sender, senderName, body) {
+    const message = await store.insert('chatMessages', {
+      id: newId('msg'), threadId: thread.id, sender, senderName,
+      body: body.trim().slice(0, 1000), createdAt: nowIso(),
+    });
+    await store.update('chatThreads', thread.id, {
+      lastMessageAt: message.createdAt,
+      status: 'open',
+      unreadStaff: sender === 'guest' ? (thread.unreadStaff || 0) + 1 : thread.unreadStaff || 0,
+      unreadGuest: sender === 'staff' ? (thread.unreadGuest || 0) + 1 : thread.unreadGuest || 0,
+    });
+    return message;
+  }
+
+  app.post('/api/chat/threads', wrap(async (req, res) => {
+    const { name, email, message, lang } = req.body || {};
+    if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+    if (!message?.trim()) return res.status(400).json({ error: 'Write a message to start the chat' });
+    const auth = authUser(req);
+    const guestToken = crypto.randomBytes(24).toString('hex');
+    const thread = await store.insert('chatThreads', {
+      id: newId('chat'),
+      guestName: (name || auth?.name || 'Guest').trim(),
+      guestEmail: (email || auth?.email || '').trim().toLowerCase(),
+      userId: auth?.sub || '', lang: lang === 'bn' ? 'bn' : 'en',
+      status: 'open', guestTokenHash: hashToken(guestToken),
+      unreadStaff: 0, unreadGuest: 0, lastMessageAt: nowIso(), createdAt: nowIso(),
+    });
+    const first = await addChatMessage(thread, 'guest', thread.guestName, message);
+    const fresh = await store.findOne('chatThreads', (t) => t.id === thread.id);
+    return res.status(201).json({ thread: publicThread(fresh), guestToken, messages: [first] });
+  }));
+
+  app.get('/api/chat/threads/:id', wrap(async (req, res) => {
+    const thread = await threadForGuest(req);
+    if (!thread) return res.status(404).json({ error: 'Chat not found' });
+    const messages = (await store.find('chatMessages', (m) => m.threadId === thread.id))
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    if (req.query.peek !== '1' && thread.unreadGuest) {
+      await store.update('chatThreads', thread.id, { unreadGuest: 0 });
+      thread.unreadGuest = 0;
+    }
+    return res.json({ thread: publicThread(thread), messages });
+  }));
+
+  app.post('/api/chat/threads/:id/messages', wrap(async (req, res) => {
+    const thread = await threadForGuest(req);
+    if (!thread) return res.status(404).json({ error: 'Chat not found' });
+    if (!req.body?.body?.trim()) return res.status(400).json({ error: 'Write a message first' });
+    const message = await addChatMessage(thread, 'guest', thread.guestName, req.body.body);
+    const fresh = await store.findOne('chatThreads', (t) => t.id === thread.id);
+    return res.status(201).json({ thread: publicThread(fresh), message });
+  }));
+
+  app.get('/api/admin/chat', chatStaff, wrap(async (req, res) => {
+    let rows = await store.find('chatThreads');
+    if (req.query.status) rows = rows.filter((t) => t.status === req.query.status);
+    rows.sort((a, b) => String(b.lastMessageAt).localeCompare(String(a.lastMessageAt)));
+    const threads = [];
+    for (const t of rows.slice(0, 200)) {
+      const messages = await store.find('chatMessages', (m) => m.threadId === t.id);
+      const last = messages.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).at(-1);
+      threads.push({ ...publicThread(t), lastMessage: last?.body || '', messageCount: messages.length });
+    }
+    return res.json({
+      threads,
+      unreadTotal: rows.reduce((s, t) => s + (t.unreadStaff || 0), 0),
+      openCount: rows.filter((t) => t.status === 'open').length,
+    });
+  }));
+
+  app.get('/api/admin/chat/:id', chatStaff, wrap(async (req, res) => {
+    const thread = await store.findOne('chatThreads', (t) => t.id === req.params.id);
+    if (!thread) return res.status(404).json({ error: 'Chat not found' });
+    const messages = (await store.find('chatMessages', (m) => m.threadId === thread.id))
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    if (thread.unreadStaff) {
+      await store.update('chatThreads', thread.id, { unreadStaff: 0 });
+      thread.unreadStaff = 0;
+    }
+    return res.json({ thread: publicThread(thread), messages });
+  }));
+
+  app.post('/api/admin/chat/:id/messages', chatStaff, wrap(async (req, res) => {
+    const thread = await store.findOne('chatThreads', (t) => t.id === req.params.id);
+    if (!thread) return res.status(404).json({ error: 'Chat not found' });
+    if (!req.body?.body?.trim()) return res.status(400).json({ error: 'Write a reply first' });
+    const message = await addChatMessage(thread, 'staff',
+      req.staff.name || 'StayLantern Support', req.body.body);
+    await store.update('chatThreads', thread.id, { unreadStaff: 0 });
+    const fresh = await store.findOne('chatThreads', (t) => t.id === thread.id);
+    return res.status(201).json({ thread: publicThread(fresh), message });
+  }));
+
+  app.patch('/api/admin/chat/:id', chatStaff, wrap(async (req, res) => {
+    if (!['open', 'closed'].includes(req.body?.status)) {
+      return res.status(400).json({ error: 'Status must be open or closed' });
+    }
+    const updated = await store.update('chatThreads', req.params.id, { status: req.body.status });
+    if (!updated) return res.status(404).json({ error: 'Chat not found' });
+    return res.json({ thread: publicThread(updated) });
   }));
 
   // __FEATURE_ROUTES__

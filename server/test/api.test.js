@@ -646,3 +646,62 @@ test('offers engine: early-bird and loyalty rules', async () => {
   assert.equal(loyalty.status, 200);
   assert.equal(loyalty.data.offerType, 'loyalty');
 });
+
+test('live chat: guest thread, unread counts, support reply, close and reopen', async () => {
+  const created = await req('/api/chat/threads', {
+    method: 'POST',
+    body: { name: 'Chat Guest', email: 'chat@example.com', message: 'Is breakfast included?', lang: 'en' },
+  });
+  assert.equal(created.status, 201);
+  const threadId = created.data.thread.id;
+  const guestToken = created.data.guestToken;
+  assert.ok(guestToken.length >= 20);
+
+  const wrong = await req(`/api/chat/threads/${threadId}?guestToken=wrong`);
+  assert.equal(wrong.status, 404);
+  const guestDenied = await req('/api/admin/chat', { token });
+  assert.equal(guestDenied.status, 403);
+
+  const inbox = await req('/api/admin/chat', { admin: 'test-admin-token' });
+  const row = inbox.data.threads.find((t) => t.id === threadId);
+  assert.ok(row);
+  assert.equal(row.unreadStaff, 1);
+  assert.ok(inbox.data.unreadTotal >= 1);
+
+  const opened = await req(`/api/admin/chat/${threadId}`, { admin: 'test-admin-token' });
+  assert.equal(opened.data.thread.unreadStaff, 0);
+  assert.equal(opened.data.messages.length, 1);
+
+  const reply = await req(`/api/admin/chat/${threadId}/messages`, {
+    method: 'POST', admin: 'test-admin-token',
+    body: { body: 'Yes — breakfast is included in every room.' },
+  });
+  assert.equal(reply.status, 201);
+  const peek = await req(`/api/chat/threads/${threadId}?guestToken=${guestToken}&peek=1`);
+  assert.equal(peek.data.thread.unreadGuest, 1);
+  const read = await req(`/api/chat/threads/${threadId}?guestToken=${guestToken}`);
+  assert.equal(read.data.thread.unreadGuest, 0);
+  assert.equal(read.data.messages.length, 2);
+  assert.equal(read.data.messages[1].sender, 'staff');
+
+  const closed = await req(`/api/admin/chat/${threadId}`, {
+    method: 'PATCH', admin: 'test-admin-token', body: { status: 'closed' },
+  });
+  assert.equal(closed.data.thread.status, 'closed');
+  const reopened = await req(`/api/chat/threads/${threadId}/messages`, {
+    method: 'POST', body: { body: 'One more question please', guestToken },
+  });
+  assert.equal(reopened.status, 201);
+  assert.equal(reopened.data.thread.status, 'open');
+  assert.equal(reopened.data.thread.unreadStaff, 1);
+
+  // Support role can use the inbox; hotel manager cannot.
+  const supportLogin = await req('/api/auth/login', {
+    method: 'POST', body: { email: 'support@example.com', password: 'password123' },
+  });
+  assert.equal((await req('/api/admin/chat', { token: supportLogin.data.token })).status, 200);
+  const hmLogin = await req('/api/auth/login', {
+    method: 'POST', body: { email: 'hm@example.com', password: 'password123' },
+  });
+  assert.equal((await req('/api/admin/chat', { token: hmLogin.data.token })).status, 403);
+});

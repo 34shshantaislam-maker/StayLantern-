@@ -184,3 +184,23 @@ const managedOfferSchema = new mongoose.Schema({
 }, { timestamps: true });
 export const ManagedOffer = mongoose.models.ManagedOffer
   || mongoose.model('ManagedOffer', managedOfferSchema);
+
+const chatThreadSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  guestName: String, guestEmail: { type: String, index: true }, userId: String,
+  lang: { type: String, enum: ['en', 'bn'], default: 'en' },
+  status: { type: String, enum: ['open', 'closed'], default: 'open', index: true },
+  guestTokenHash: String, unreadStaff: Number, unreadGuest: Number,
+  lastMessageAt: String, createdAt: String,
+}, { timestamps: true });
+export const ChatThread = mongoose.models.ChatThread
+  || mongoose.model('ChatThread', chatThreadSchema);
+
+const chatMessageSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  threadId: { type: String, index: true },
+  sender: { type: String, enum: ['guest', 'staff'] },
+  senderName: String, body: String, createdAt: String,
+}, { timestamps: true });
+export const ChatMessage = mongoose.models.ChatMessage
+  || mongoose.model('ChatMessage', chatMessageSchema);

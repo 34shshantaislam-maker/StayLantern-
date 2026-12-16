@@ -33,6 +33,7 @@ export function AdminShell({ title, sub, children, admin }) {
     ['/admin', L(lang, 'Dashboard', 'ড্যাশবোর্ড'), null],
     ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
+    ['/admin/chat', L(lang, 'Support chat', 'সাপোর্ট চ্যাট'), ['admin', 'manager', 'support']],
     ['/admin/offers', L(lang, 'Offers', 'অফার'), ['admin', 'manager']],
     ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
   ].filter(([, , roles]) => !roles || !role || roles.includes(role));
@@ -681,6 +682,136 @@ export function AdminOffersPage() {
             </div>
           </article>
         ))}
+      </div>
+    </AdminShell>
+  );
+}
+
+export function AdminChatPage() {
+  const { lang, num } = useApp();
+  const admin = useAdmin();
+  const [inbox, setInbox] = useState(null);
+  const [selected, setSelected] = useState('');
+  const [conversation, setConversation] = useState(null);
+  const [reply, setReply] = useState('');
+  const [filter, setFilter] = useState('');
+  const [error, setError] = useState('');
+
+  const loadInbox = useCallback(async () => {
+    try {
+      setInbox(await admin.call(`/api/admin/chat${filter ? `?status=${filter}` : ''}`));
+      setError('');
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang, filter]);
+  const loadConversation = useCallback(async (id) => {
+    if (!id) return;
+    try { setConversation(await admin.call(`/api/admin/chat/${id}`)); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang]);
+
+  useEffect(() => { if (admin.staff) loadInbox(); }, [admin.staff, filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!admin.staff) return undefined;
+    const timer = setInterval(() => { loadInbox(); if (selected) loadConversation(selected); }, 8000);
+    return () => clearInterval(timer);
+  }, [admin.staff, loadInbox, loadConversation, selected]);
+
+  const openThread = (id) => { setSelected(id); loadConversation(id); };
+  const act = async (fn) => {
+    setError('');
+    try { await fn(); await loadInbox(); if (selected) await loadConversation(selected); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  };
+
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'Support inbox', 'সাপোর্ট ইনবক্স')}
+      sub={L(lang, 'Live chat from guests and logged-in users. Unread messages are marked; reply, close and reopen here.',
+        'অতিথি ও লগ ইন ব্যবহারকারীদের লাইভ চ্যাট। অপঠিত মেসেজ চিহ্নিত; এখানে উত্তর দিন, বন্ধ ও আবার খুলুন।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      <div className="stat-grid">
+        <StatCard label={L(lang, 'Unread messages', 'অপঠিত মেসেজ')} value={num(inbox?.unreadTotal || 0)} />
+        <StatCard label={L(lang, 'Open chats', 'খোলা চ্যাট')} value={num(inbox?.openCount || 0)} />
+      </div>
+      <div className="chat-admin-grid">
+        <div className="panel chat-inbox">
+          <div className="admin-filter">
+            <select aria-label={L(lang, 'Filter', 'ফিল্টার')} value={filter}
+              onChange={(e) => setFilter(e.target.value)}>
+              <option value="">{L(lang, 'All chats', 'সব চ্যাট')}</option>
+              <option value="open">{L(lang, 'Open', 'খোলা')}</option>
+              <option value="closed">{L(lang, 'Closed', 'বন্ধ')}</option>
+            </select>
+            <button type="button" className="btn btn-outline btn-sm" onClick={loadInbox}>
+              {L(lang, 'Refresh', 'রিফ্রেশ')}
+            </button>
+          </div>
+          {!inbox ? <p className="form-note">{L(lang, 'Loading…', 'লোড হচ্ছে…')}</p> : null}
+          {inbox && inbox.threads.length === 0 ? (
+            <p className="form-note">{L(lang, 'No chats yet. Guest messages from the website chat widget appear here.',
+              'এখনো চ্যাট নেই। ওয়েবসাইট চ্যাট উইজেটের অতিথি মেসেজ এখানে আসবে।')}</p>
+          ) : null}
+          {(inbox?.threads || []).map((t) => (
+            <button key={t.id} type="button"
+              className={`chat-thread-row${selected === t.id ? ' on' : ''}`}
+              onClick={() => openThread(t.id)}>
+              <span className="chat-thread-top">
+                <strong>{t.guestName}</strong>
+                {t.unreadStaff > 0 ? <span className="chat-badge inline">{t.unreadStaff}</span> : null}
+                <span className={`pay-pill ${t.status === 'open' ? 'pay-verified' : 'pay-unpaid'}`}>{t.status}</span>
+              </span>
+              <span className="muted-sm">{t.guestEmail || L(lang, 'no email', 'ইমেইল নেই')} · {t.lang.toUpperCase()}</span>
+              <span className="chat-thread-last">{t.lastMessage}</span>
+            </button>
+          ))}
+        </div>
+        <div className="panel chat-conversation">
+          {!conversation ? (
+            <p className="form-note">{L(lang, 'Choose a chat to read and reply.', 'পড়তে ও উত্তর দিতে একটি চ্যাট বেছে নিন।')}</p>
+          ) : (
+            <>
+              <div className="catalog-hotel-head">
+                <div>
+                  <strong>{conversation.thread.guestName}</strong>
+                  <span className="muted-sm"> {conversation.thread.guestEmail}</span>
+                </div>
+                <button type="button" className="btn btn-outline btn-sm"
+                  onClick={() => act(() => admin.call(`/api/admin/chat/${selected}`, {
+                    method: 'PATCH',
+                    body: { status: conversation.thread.status === 'open' ? 'closed' : 'open' },
+                  }))}>
+                  {conversation.thread.status === 'open'
+                    ? L(lang, 'Close chat', 'চ্যাট বন্ধ করুন') : L(lang, 'Reopen chat', 'চ্যাট আবার খুলুন')}
+                </button>
+              </div>
+              <div className="chat-messages admin">
+                {conversation.messages.map((m) => (
+                  <div key={m.id} className={`chat-msg ${m.sender === 'staff' ? 'guest' : 'staff'}`}>
+                    <span className="chat-msg-name">{m.senderName}</span>
+                    <p>{m.body}</p>
+                    <span className="chat-msg-time">{new Date(m.createdAt).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+              <form className="chat-send" onSubmit={(e) => {
+                e.preventDefault();
+                if (!reply.trim()) return;
+                act(async () => {
+                  await admin.call(`/api/admin/chat/${selected}/messages`,
+                    { method: 'POST', body: { body: reply } });
+                  setReply('');
+                });
+              }}>
+                <input aria-label={L(lang, 'Reply', 'উত্তর')} value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  placeholder={L(lang, 'Write a reply…', 'উত্তর লিখুন…')} />
+                <button type="submit" className="btn btn-gold btn-sm" disabled={!reply.trim()}>
+                  {L(lang, 'Reply', 'উত্তর দিন')}
+                </button>
+              </form>
+            </>
+          )}
+        </div>
       </div>
     </AdminShell>
   );

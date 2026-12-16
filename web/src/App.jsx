@@ -10,9 +10,10 @@ import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
 import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import { api } from './api.js';
+import { ChatWidget } from './chat.jsx';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
 import {
-  AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage,
+  AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage, AdminChatPage,
 } from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="/payment/:bookingId" element={<PaymentPage />} />
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/catalog" element={<AdminCatalogPage />} />
+          <Route path="/admin/chat" element={<AdminChatPage />} />
           <Route path="/admin/offers" element={<AdminOffersPage />} />
           <Route path="/admin/staff" element={<AdminStaffPage />} />
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />
@@ -76,6 +78,7 @@ export default function App() {
         </Routes>
       </main>
       <Footer />
+      <ChatWidget />
     </>
   );
 }
