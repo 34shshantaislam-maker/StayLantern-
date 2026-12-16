@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useApp, CONTACT } from './context.jsx';
 import { useAuth } from './auth.jsx';
+import { useSaved, toggleWishlist, toggleCompare } from './saved.js';
 
 export function LanternLogo({ size = 40 }) {
   return (
@@ -58,6 +59,10 @@ export function Header() {
             <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
           ))}
+          <NavLink to="/wishlist" onClick={() => setOpen(false)} aria-label={t('wishlist')}
+            className={({ isActive }) => (isActive ? 'active' : '')}>♥ {t('wishlist')}</NavLink>
+          <NavLink to="/compare" onClick={() => setOpen(false)}
+            className={({ isActive }) => (isActive ? 'active' : '')}>{t('compare')}</NavLink>
           {user ? (
             <>
               <NavLink to="/my-bookings" onClick={() => setOpen(false)}
@@ -186,6 +191,10 @@ export const imgUrl = (path) => `${import.meta.env.BASE_URL}${path}`;
 
 export function HotelCard({ hotel, city }) {
   const { t, money, lang, num } = useApp();
+  const { wishlist, compare } = useSaved();
+  const saved = wishlist.includes(hotel.slug);
+  const comparing = compare.includes(hotel.slug);
+  const [compareFull, setCompareFull] = useState(false);
   const name = lang === 'bn' && hotel.nameBn ? hotel.nameBn : hotel.name;
   return (
     <article className="card hotel-card">
@@ -193,6 +202,10 @@ export function HotelCard({ hotel, city }) {
         <Photo src={imgUrl(hotel.image)} alt={hotel.name} label={hotel.name} />
         {hotel.discountPct ? <span className="deal-badge">-{num(hotel.discountPct)}%</span> : null}
       </Link>
+      <button type="button" className={`heart-btn ${saved ? 'on' : ''}`}
+        aria-label={saved ? t('removeWishlist') : t('addWishlist')}
+        title={saved ? t('removeWishlist') : t('addWishlist')}
+        onClick={() => toggleWishlist(hotel.slug)}>{saved ? '♥' : '♡'}</button>
       <div className="card-body">
         <div className="card-top">
           <Stars n={hotel.star} />
@@ -211,6 +224,16 @@ export function HotelCard({ hotel, city }) {
             <small> / {t('night')}</small>
           </div>
           <Link className="btn btn-gold btn-sm" to={`/hotel/${hotel.slug}`}>{t('viewHotel')}</Link>
+        </div>
+        <div className="card-actions">
+          <button type="button" className={`chip-btn ${comparing ? 'on' : ''}`}
+            onClick={() => setCompareFull(toggleCompare(hotel.slug).full)}>
+            {comparing ? `✓ ${t('inCompare')}` : `⇄ ${t('addCompare')}`}
+          </button>
+          {comparing ? <Link className="chip-btn" to="/compare">{t('viewCompare')}</Link> : null}
+          {compareFull && !comparing ? (
+            <span className="form-note">{lang === 'bn' ? 'সর্বোচ্চ ৩টি হোটেল তুলনা করা যায়' : 'Compare holds up to 3 hotels'}</span>
+          ) : null}
         </div>
       </div>
     </article>

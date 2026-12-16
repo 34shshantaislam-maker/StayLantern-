@@ -436,6 +436,59 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     return res.json({ waitlist: updated });
   }));
 
+
+  // ---------- Wishlist + verified reviews ----------
+  app.get('/api/my/wishlist', requireAuth, wrap(async (req, res) => {
+    const row = await store.findOne('wishlists', (w) => w.userId === req.auth.sub);
+    return res.json({ hotelSlugs: row?.hotelSlugs || [] });
+  }));
+
+  app.put('/api/my/wishlist', requireAuth, wrap(async (req, res) => {
+    const slugs = [...new Set((req.body?.hotelSlugs || [])
+      .filter((slug) => hotelBySlug(slug)))].slice(0, 100);
+    const row = await store.findOne('wishlists', (w) => w.userId === req.auth.sub);
+    if (row) await store.update('wishlists', row.id, { hotelSlugs: slugs });
+    else await store.insert('wishlists', { id: newId('wish'), userId: req.auth.sub, hotelSlugs: slugs });
+    return res.json({ hotelSlugs: slugs });
+  }));
+
+  // Reviews publish only from a booking whose advance was verified (or whose
+  // stay completed) — one review per booking, checked server-side.
+  app.post('/api/reviews', wrap(async (req, res) => {
+    const { bookingId, email, rating, text } = req.body || {};
+    const booking = await store.findOne('bookings',
+      (b) => b.id === String(bookingId || '').trim().toUpperCase());
+    req.auth = authUser(req);
+    if (!booking || !bookingAccess(req, booking, email)) {
+      return res.status(404).json({ error: 'Booking not found. Check the booking ID and email.' });
+    }
+    const completed = booking.status === 'confirmed' && booking.checkout < nowIso().slice(0, 10);
+    if (booking.paymentStatus !== 'verified' && !completed) {
+      return res.status(403).json({
+        error: 'Reviews are published only after your advance payment is verified.',
+      });
+    }
+    if (booking.status === 'cancelled') {
+      return res.status(403).json({ error: 'Cancelled bookings cannot be reviewed.' });
+    }
+    const score = Number(rating);
+    if (!score || score < 1 || score > 10) return res.status(400).json({ error: 'Rating must be between 1 and 10' });
+    if (!text?.trim() || text.trim().length < 10) {
+      return res.status(400).json({ error: 'Please write at least a sentence about your stay' });
+    }
+    if (await store.findOne('reviews', (r) => r.bookingId === booking.id)) {
+      return res.status(409).json({ error: 'You already reviewed this booking. Thank you!' });
+    }
+    const review = await store.insert('reviews', {
+      id: newId('review'), bookingId: booking.id, userId: booking.userId || '',
+      hotelSlug: booking.hotelSlug, guestName: booking.guestName,
+      guestCountry: (req.body?.country || '').trim(),
+      rating: Math.round(score * 10) / 10, text: text.trim(),
+      verified: true, date: nowIso().slice(0, 10), createdAt: nowIso(),
+    });
+    return res.status(201).json({ review });
+  }));
+
   // __FEATURE_ROUTES__
 
   // ---------- Contact ----------

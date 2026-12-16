@@ -9,6 +9,7 @@ import { WeatherBox, MapBox } from './listing.jsx';
 import { api, apiErrorText } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { PriceBreakdown, L } from './booking.jsx';
+import { useSaved, toggleWishlist, toggleCompare } from '../saved.js';
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -32,6 +33,14 @@ export function HotelPage() {
   const [guests, setGuests] = useState(2);
   const nights = Math.max(1, Math.round((new Date(checkout) - new Date(checkin)) / 864e5) || 1);
 
+  const { wishlist, compare } = useSaved();
+  const [apiReviews, setApiReviews] = useState([]);
+  useEffect(() => {
+    api(`/api/reviews?hotel=${slug}`).then((rows) => {
+      const seedIds = new Set(reviewsForHotel(slug).map((r) => r.id));
+      setApiReviews(rows.filter((r) => !seedIds.has(r.id)));
+    }).catch(() => setApiReviews([]));
+  }, [slug]);
   const similar = useMemo(
     () => (hotel ? hotelsInCity(hotel.citySlug).filter((h) => h.slug !== hotel.slug) : []),
     [hotel],
@@ -39,7 +48,7 @@ export function HotelPage() {
   if (!hotel) return <NotFound />;
   const city = cityBySlug(hotel.citySlug);
   const hotelRooms = roomsForHotel(slug);
-  const hotelReviews = reviewsForHotel(slug);
+  const hotelReviews = [...apiReviews, ...reviewsForHotel(slug)];
 
   return (
     <>
@@ -80,6 +89,18 @@ export function HotelPage() {
                 <span>{t('freeCancel')}</span>
                 <span>{t('advanceNote')}</span>
               </p>
+              <div className="booking-actions">
+                <button type="button" className={`chip-btn ${wishlist.includes(hotel.slug) ? 'on' : ''}`}
+                  onClick={() => toggleWishlist(hotel.slug)}>
+                  {wishlist.includes(hotel.slug) ? `♥ ${t('removeWishlist')}` : `♡ ${t('addWishlist')}`}
+                </button>
+                <button type="button" className={`chip-btn ${compare.includes(hotel.slug) ? 'on' : ''}`}
+                  onClick={() => toggleCompare(hotel.slug)}>
+                  {compare.includes(hotel.slug) ? `✓ ${t('inCompare')}` : `⇄ ${t('addCompare')}`}
+                </button>
+                {compare.includes(hotel.slug)
+                  ? <Link className="chip-btn" to="/compare">{t('viewCompare')}</Link> : null}
+              </div>
             </div>
 
             <div className="panel">

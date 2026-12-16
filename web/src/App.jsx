@@ -7,6 +7,7 @@ import { HotelPage, BookPage } from './pages/hotel.jsx';
 import { LoginPage, SignupPage, ProfilePage } from './pages/account.jsx';
 import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
 import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
+import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
@@ -39,6 +40,8 @@ export default function App() {
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />
           <Route path="/my-bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />
           <Route path="/lookup" element={<LookupPage />} />
+          <Route path="/wishlist" element={<WishlistPage />} />
+          <Route path="/compare" element={<ComparePage />} />
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
