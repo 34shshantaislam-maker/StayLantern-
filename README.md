@@ -38,9 +38,12 @@ Dhaka, Bangladesh · Phone 01568244774 · 34sh.shantaislam@gmail.com
 ## Pages
 
 `/` home · `/hotels` listing with filters · `/cities` · `/city/:slug` guide ·
-`/hotel/:slug` detail · `/book/:slug` reserve with 20/80 price breakdown ·
-`/offers` · `/about` · `/contact` · `/faq` · `/terms` · `/privacy` ·
-`/refund` · `/corporate` · `/wedding`
+`/hotel/:slug` detail · `/book/:slug` real booking flow (live availability,
+coupon, guest details) · `/payment/:bookingId` card/bKash advance ·
+`/login` · `/signup` · `/profile` · `/my-bookings` · `/lookup` guest booking
+lookup · `/wishlist` · `/compare` · `/offers` · `/about` · `/contact` ·
+`/faq` · `/terms` · `/privacy` · `/refund` · `/corporate` · `/wedding` ·
+`/admin/payments` payment verification (ADMIN_TOKEN)
 
 ## API
 
@@ -49,6 +52,22 @@ Dhaka, Bangladesh · Phone 01568244774 · 34sh.shantaislam@gmail.com
 minRating, amenities, breakfast, guests, rooms, sort) · `/api/hotels/:slug` ·
 `/api/search` · `/api/rooms` · `/api/reviews` · `/api/offers` ·
 `/api/guides` · `/api/guides/:slug` · `/api/amenities` ·
-`POST /api/contact` (queued honestly until SMTP is configured)
+`POST /api/contact` (queued honestly until SMTP is configured) ·
+`POST /api/auth/signup|login|google|facebook` · `GET|PATCH /api/auth/me` ·
+`GET /api/availability` · `POST /api/bookings/quote` · `POST /api/bookings`
+(guest or account, booking ID `SL-…`) · `POST /api/bookings/lookup` ·
+`POST /api/bookings/:id/payments` (card/bKash transaction ID, manual
+verification — never auto-paid) · `POST /api/bookings/:id/cancel`
+(7+ days = 80% advance refund, inside 7 days none) · `GET /api/my/bookings` ·
+`POST /api/waitlist` + FIFO promotion · `GET|PUT /api/my/wishlist` ·
+`POST /api/reviews` (verified-payment bookings only) ·
+`POST /api/requests` (corporate `SL-CORP-…` / wedding `SL-WED-…`) ·
+admin: `GET /api/admin/payments`, `POST /api/admin/payments/:id/verify|reject`,
+`GET /api/admin/emails`, `POST /api/admin/emails/run-reminders`,
+`GET|PATCH /api/admin/requests` (ADMIN_TOKEN or ADMIN_EMAILS)
+
+Email templates are English + Bangla and queue honestly until SMTP is set.
+Check-in reminders queue automatically for confirmed bookings within 3 days.
+Run API tests with `cd server && npm test`.
 
 For GitHub Pages project hosting, build with `VITE_BASE=/StayLantern-/`.

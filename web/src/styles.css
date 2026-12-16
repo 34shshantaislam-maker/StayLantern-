@@ -302,3 +302,21 @@ main { min-height: 60vh; }
 .compare-table tbody th { color: var(--gold-dark); font-size: 12.5px; text-transform: uppercase; letter-spacing: .6px; width: 170px; }
 .compare-photo { display: block; margin-bottom: 10px; }
 .compare-photo .photo { aspect-ratio: 16 / 10; border-radius: 12px; }
+/* Layout polish after screen check */
+.booking-thumb { flex: 0 0 190px; width: 190px; }
+.booking-thumb .photo { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.main-nav > a { font-size: 13.5px; padding: 7px 8px; }
+.switchers { margin-left: 6px; }
+@media (max-width: 640px) {
+  .booking-thumb { width: 100%; flex: none; }
+  .booking-thumb .photo { aspect-ratio: 16 / 9; }
+  .compare-table { min-width: 540px; }
+  .compare-table tbody th { width: 104px; }
+  .compare-table thead th { min-width: 180px; }
+}
+.header-inner { max-width: 1420px; }
+@media (max-width: 1280px) and (min-width: 861px) {
+  .brand-text small { display: none; }
+  .main-nav > a { font-size: 13px; padding: 6px 6px; }
+  .seg button { padding: 6px 9px; }
+}

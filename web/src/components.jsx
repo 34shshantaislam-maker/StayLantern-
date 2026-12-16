@@ -39,7 +39,6 @@ export function Header() {
   const links = [
     ['/', t('home')], ['/hotels', t('hotels')], ['/cities', t('cities')],
     ['/offers', t('offers')], ['/corporate', t('corporate')], ['/wedding', t('wedding')],
-    ['/about', t('about')], ['/contact', t('contact')],
   ];
   return (
     <header className="site-header">
