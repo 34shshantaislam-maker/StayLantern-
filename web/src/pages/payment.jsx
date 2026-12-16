@@ -183,7 +183,7 @@ export function AdminPaymentsPage() {
     } catch (err) { setError(apiErrorText(err, lang)); setPayments(null); }
   }, [lang]);
 
-  useEffect(() => { if (token) load(token); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(token); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (id, action) => {
     setBusyId(id); setError('');
@@ -211,7 +211,7 @@ export function AdminPaymentsPage() {
           <div className="panel">
             <form className="form" onSubmit={(e) => { e.preventDefault(); load(token); }}>
               <div className="field">
-                <label htmlFor="admin-token">ADMIN_TOKEN</label>
+                <label htmlFor="admin-token">ADMIN_TOKEN {L(lang, '(or log in as staff)', '(অথবা স্টাফ হিসেবে লগ ইন করুন)')}</label>
                 <input id="admin-token" type="password" value={token}
                   onChange={(e) => setToken(e.target.value)} autoComplete="off" />
               </div>

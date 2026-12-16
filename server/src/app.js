@@ -30,6 +30,9 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
   app.use(cors(origins.length ? { origin: origins } : {}));
   app.use(express.json({ limit: '100kb' }));
   app.locals.store = store;
+  const staffOnly = requireStaff(store, ALL_STAFF);
+  const adminManager = requireStaff(store, ['admin', 'manager']);
+  const adminOnly = requireStaff(store, ['admin']);
 
   const parseFilters = (q) => ({
     city: q.city || undefined,
@@ -115,6 +118,17 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     note: 'Google/Facebook sign-in activates when GOOGLE_CLIENT_ID / FACEBOOK_APP_ID are set on the server.',
   }));
 
+  // A pending staff invite for this email is claimed automatically when the
+  // account is created — role and assigned hotels apply from the first login.
+  async function claimInvite(email) {
+    const invite = await store.findOne('staffInvites',
+      (i) => i.email === email && i.status === 'invited');
+    if (!invite) return { role: 'guest', hotelSlugs: [] };
+    await store.update('staffInvites', invite.id,
+      { status: 'claimed', claimedAt: nowIso() });
+    return { role: invite.role, hotelSlugs: invite.hotelSlugs || [] };
+  }
+
   async function issueSession(res, user, status = 200) {
     return res.status(status).json({ token: signToken(user), user: publicUser(user) });
   }
@@ -128,10 +142,12 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     if (await store.findOne('users', (u) => u.email === cleanEmail)) {
       return res.status(409).json({ error: 'An account with this email already exists. Please log in.' });
     }
+    const claimed = await claimInvite(cleanEmail);
     const user = await store.insert('users', {
       id: newId('user'), name: name.trim(), email: cleanEmail, phone: (phone || '').trim(),
       passwordHash: hashPassword(password), provider: 'email',
-      lang: lang === 'bn' ? 'bn' : 'en', role: 'guest', createdAt: nowIso(),
+      lang: lang === 'bn' ? 'bn' : 'en', role: claimed.role,
+      hotelSlugs: claimed.hotelSlugs, createdAt: nowIso(),
     });
     await queueEmail(store, { to: user.email, lang: user.lang, template: 'welcome', data: { name: user.name } });
     return issueSession(res, user, 201);
@@ -149,10 +165,12 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
   async function socialLogin(req, res, provider, profile) {
     let user = await store.findOne('users', (u) => u.email === profile.email);
     if (!user) {
+      const claimed = await claimInvite(profile.email);
       user = await store.insert('users', {
         id: newId('user'), name: profile.name, email: profile.email, phone: '',
         passwordHash: '', provider, providerId: profile.providerId,
-        lang: req.body?.lang === 'bn' ? 'bn' : 'en', role: 'guest', createdAt: nowIso(),
+        lang: req.body?.lang === 'bn' ? 'bn' : 'en', role: claimed.role,
+        hotelSlugs: claimed.hotelSlugs, createdAt: nowIso(),
       });
       await queueEmail(store, { to: user.email, lang: user.lang, template: 'welcome', data: { name: user.name } });
     }
@@ -324,29 +342,33 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     });
   }));
 
-  app.get('/api/admin/payments', requireAdmin, wrap(async (req, res) => {
+  app.get('/api/admin/payments', requireStaff(store, ['admin', 'manager', 'hotel-manager']), wrap(async (req, res) => {
     const status = req.query.status;
     const payments = (await store.find('payments', (p) => !status || p.status === status))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const enriched = [];
     for (const p of payments) {
       const booking = await store.findOne('bookings', (b) => b.id === p.bookingId);
+      if (booking && !inScope(req.staff, booking.hotelSlug)) continue;
       enriched.push({ ...p, booking: booking ? publicBooking(booking) : null });
     }
     return res.json(enriched);
   }));
 
-  app.post('/api/admin/payments/:id/verify', requireAdmin, wrap(async (req, res) => {
+  app.post('/api/admin/payments/:id/verify', requireStaff(store, ['admin', 'manager', 'hotel-manager']), wrap(async (req, res) => {
     const payment = await store.findOne('payments', (p) => p.id === req.params.id);
     if (!payment) return res.status(404).json({ error: 'Payment not found' });
     if (payment.status === 'verified') return res.status(409).json({ error: 'Payment already verified' });
     const booking = await store.findOne('bookings', (b) => b.id === payment.bookingId);
+    if (booking && !inScope(req.staff, booking.hotelSlug)) {
+      return res.status(403).json({ error: 'You can only verify payments for your own hotel.' });
+    }
     if (!booking || booking.status === 'cancelled') {
       return res.status(409).json({ error: 'Booking is cancelled; refund the guest instead of verifying' });
     }
     const updated = await store.update('payments', payment.id, {
       status: 'verified', verifiedAt: nowIso(),
-      verifiedBy: authUser(req)?.email || 'admin-token',
+      verifiedBy: req.staff?.email || authUser(req)?.email || 'admin-token',
     });
     const confirmed = await store.update('bookings', booking.id, {
       status: 'confirmed', paymentStatus: 'verified',
@@ -358,7 +380,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     return res.json({ payment: updated, booking: publicBooking(confirmed) });
   }));
 
-  app.post('/api/admin/payments/:id/reject', requireAdmin, wrap(async (req, res) => {
+  app.post('/api/admin/payments/:id/reject', requireStaff(store, ['admin', 'manager', 'hotel-manager']), wrap(async (req, res) => {
     const payment = await store.findOne('payments', (p) => p.id === req.params.id);
     if (!payment) return res.status(404).json({ error: 'Payment not found' });
     if (payment.status === 'verified') return res.status(409).json({ error: 'Verified payments cannot be rejected' });
@@ -366,6 +388,9 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
       status: 'rejected', rejectReason: (req.body?.reason || '').trim(),
     });
     const booking = await store.findOne('bookings', (b) => b.id === payment.bookingId);
+    if (booking && !inScope(req.staff, booking.hotelSlug)) {
+      return res.status(403).json({ error: 'You can only reject payments for your own hotel.' });
+    }
     if (booking && booking.paymentStatus !== 'verified') {
       await store.update('bookings', booking.id, { paymentStatus: 'rejected' });
       await queueEmail(store, {
@@ -509,7 +534,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
 
 
   // ---------- Email queue + reminders (admin) ----------
-  app.get('/api/admin/emails', requireAdmin, wrap(async (req, res) => {
+  app.get('/api/admin/emails', adminManager, wrap(async (req, res) => {
     const rows = (await store.find('emails',
       (e) => !req.query.status || e.status === req.query.status))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -522,7 +547,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     });
   }));
 
-  app.post('/api/admin/emails/run-reminders', requireAdmin, wrap(async (req, res) => {
+  app.post('/api/admin/emails/run-reminders', adminManager, wrap(async (req, res) => {
     const { runReminderJob } = await import('./reminders.js');
     const queued = await runReminderJob(store);
     return res.json({ queued: queued.length, ids: queued.map((e) => e.id) });
@@ -571,14 +596,14 @@ ${record.details}`,
     });
   }));
 
-  app.get('/api/admin/requests', requireAdmin, wrap(async (req, res) => {
+  app.get('/api/admin/requests', requireStaff(store, ['admin', 'manager', 'support']), wrap(async (req, res) => {
     const rows = (await store.find('requests',
       (r) => !req.query.kind || r.kind === req.query.kind))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return res.json(rows);
   }));
 
-  app.patch('/api/admin/requests/:id', requireAdmin, wrap(async (req, res) => {
+  app.patch('/api/admin/requests/:id', requireStaff(store, ['admin', 'manager', 'support']), wrap(async (req, res) => {
     const status = req.body?.status;
     if (!['new', 'quoted', 'confirmed', 'closed'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
@@ -589,7 +614,6 @@ ${record.details}`,
   }));
 
   // ---------- Admin dashboard ----------
-  const staffOnly = requireStaff(store, ALL_STAFF);
   const sum = (rows, key) => Math.round(rows.reduce((s, r) => s + (Number(r[key]) || 0), 0) * 100) / 100;
 
   app.get('/api/admin/me', staffOnly, (req, res) => res.json({ staff: req.staff }));
@@ -720,6 +744,97 @@ ${record.details}`,
     await upsertOverride(store, `room:${room.id}`, patch);
     const catalog = await adminCatalog(store);
     return res.json({ room: catalog.rooms.find((r) => r.id === room.id) });
+  }));
+
+  // ---------- Staff roles & hotel managers ----------
+  const cleanHotelSlugs = (value) => [...new Set((Array.isArray(value) ? value : [])
+    .filter((slug) => hotelBySlug(slug)))].slice(0, 62);
+
+  app.get('/api/admin/users', adminManager, wrap(async (req, res) => {
+    const users = (await store.find('users'))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json(users.map(publicUser));
+  }));
+
+  app.get('/api/admin/staff', adminManager, wrap(async (req, res) => {
+    const users = await store.find('users', (u) => u.role && u.role !== 'guest');
+    const invites = (await store.find('staffInvites'))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json({ staff: users.map(publicUser), invites });
+  }));
+
+  app.post('/api/admin/staff/invite', adminOnly, wrap(async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const role = req.body?.role;
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+    if (!['admin', 'manager', 'support', 'hotel-manager'].includes(role)) {
+      return res.status(400).json({ error: 'Choose a staff role' });
+    }
+    const hotelSlugs = role === 'hotel-manager' ? cleanHotelSlugs(req.body?.hotelSlugs) : [];
+    if (role === 'hotel-manager' && hotelSlugs.length === 0) {
+      return res.status(400).json({ error: 'Assign at least one hotel to a hotel manager' });
+    }
+    const existingUser = await store.findOne('users', (u) => u.email === email);
+    if (existingUser) {
+      const updated = await store.update('users', existingUser.id, { role, hotelSlugs });
+      return res.json({
+        applied: 'existing-account', user: publicUser(updated),
+        note: 'This email already has an account, so the role applies immediately.',
+      });
+    }
+    const pending = await store.findOne('staffInvites',
+      (i) => i.email === email && i.status === 'invited');
+    if (pending) {
+      const updated = await store.update('staffInvites', pending.id, { role, hotelSlugs });
+      return res.json({ applied: 'invite-updated', invite: updated });
+    }
+    const invite = await store.insert('staffInvites', {
+      id: newId('invite'), email, role, hotelSlugs, status: 'invited',
+      invitedBy: req.staff.email, createdAt: nowIso(),
+    });
+    await queueEmail(store, {
+      to: email, lang: 'en', template: 'contact', relatedId: invite.id,
+      data: {
+        name: email, email, subject: 'Your StayLantern staff access',
+        message: `You have been invited as ${role} on StayLantern. `
+          + 'Sign up with this email address and your staff access activates automatically.',
+      },
+    });
+    return res.status(201).json({
+      applied: 'invited', invite,
+      note: 'Invite saved. It activates automatically when this email signs up. '
+        + 'Email delivery follows the SMTP setup — share the signup link directly too.',
+    });
+  }));
+
+  app.patch('/api/admin/staff/:userId', adminOnly, wrap(async (req, res) => {
+    const user = await store.findOne('users', (u) => u.id === req.params.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const role = req.body?.role ?? user.role;
+    if (!['guest', 'admin', 'manager', 'support', 'hotel-manager'].includes(role)) {
+      return res.status(400).json({ error: 'Choose a valid role' });
+    }
+    if (req.staff.userId === user.id && role !== 'admin') {
+      return res.status(400).json({ error: 'You cannot remove your own admin access.' });
+    }
+    const hotelSlugs = role === 'hotel-manager'
+      ? cleanHotelSlugs(req.body?.hotelSlugs ?? user.hotelSlugs) : [];
+    if (role === 'hotel-manager' && hotelSlugs.length === 0) {
+      return res.status(400).json({ error: 'Assign at least one hotel to a hotel manager' });
+    }
+    const updated = await store.update('users', user.id, { role, hotelSlugs });
+    return res.json({ user: publicUser(updated) });
+  }));
+
+  app.patch('/api/admin/staff/invites/:id', adminOnly, wrap(async (req, res) => {
+    if (req.body?.status !== 'revoked') return res.status(400).json({ error: 'Only revoking is supported' });
+    const invite = await store.findOne('staffInvites', (i) => i.id === req.params.id);
+    if (!invite) return res.status(404).json({ error: 'Invite not found' });
+    if (invite.status === 'claimed') {
+      return res.status(409).json({ error: 'Invite already claimed — change the user role instead.' });
+    }
+    const updated = await store.update('staffInvites', invite.id, { status: 'revoked' });
+    return res.json({ invite: updated });
   }));
 
   // __FEATURE_ROUTES__

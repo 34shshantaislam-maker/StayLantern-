@@ -51,6 +51,7 @@ export function verifyToken(token) {
 export const publicUser = (u) => (u ? {
   id: u.id, name: u.name, email: u.email, phone: u.phone || '',
   provider: u.provider || 'email', lang: u.lang || 'en', role: u.role || 'guest',
+  hotelSlugs: u.hotelSlugs || [],
   createdAt: u.createdAt || null,
 } : null);
 

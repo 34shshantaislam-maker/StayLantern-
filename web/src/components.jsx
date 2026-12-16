@@ -68,6 +68,10 @@ export function Header() {
                 className={({ isActive }) => (isActive ? 'active' : '')}>{t('myBookings')}</NavLink>
               <NavLink to="/profile" onClick={() => setOpen(false)}
                 className={({ isActive }) => (isActive ? 'active' : '')}>{user.name.split(' ')[0]}</NavLink>
+              {user.role && user.role !== 'guest' ? (
+                <NavLink to="/admin" onClick={() => setOpen(false)}
+                  className={({ isActive }) => (isActive ? 'active' : '')}>Admin</NavLink>
+              ) : null}
             </>
           ) : (
             <NavLink to="/login" onClick={() => setOpen(false)}

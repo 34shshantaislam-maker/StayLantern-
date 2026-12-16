@@ -75,6 +75,7 @@ const userSchema = new mongoose.Schema({
   passwordHash: String, provider: { type: String, enum: ['email', 'google', 'facebook'], default: 'email' },
   providerId: String, lang: { type: String, enum: ['en', 'bn'], default: 'en' },
   role: { type: String, enum: ['guest', 'admin', 'manager', 'support', 'hotel-manager'], default: 'guest' },
+  hotelSlugs: [String], // assigned hotels for hotel-manager
 }, { timestamps: true });
 
 const bookingSchema = new mongoose.Schema({
@@ -157,3 +158,14 @@ const catalogOverrideSchema = new mongoose.Schema({
 }, { timestamps: true });
 export const CatalogOverride = mongoose.models.CatalogOverride
   || mongoose.model('CatalogOverride', catalogOverrideSchema);
+
+const staffInviteSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true },
+  email: { type: String, index: true },
+  role: { type: String, enum: ['admin', 'manager', 'support', 'hotel-manager'] },
+  hotelSlugs: [String],
+  status: { type: String, enum: ['invited', 'claimed', 'revoked'], default: 'invited', index: true },
+  invitedBy: String, claimedAt: String, createdAt: String,
+}, { timestamps: true });
+export const StaffInvite = mongoose.models.StaffInvite
+  || mongoose.model('StaffInvite', staffInviteSchema);

@@ -28,11 +28,13 @@ export function useAdmin() {
 
 export function AdminShell({ title, sub, children, admin }) {
   const { lang } = useApp();
+  const role = admin.staff?.role;
   const tabs = [
-    ['/admin', L(lang, 'Dashboard', 'ড্যাশবোর্ড')],
-    ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম')],
-    ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট')],
-  ];
+    ['/admin', L(lang, 'Dashboard', 'ড্যাশবোর্ড'), null],
+    ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
+    ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
+    ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
+  ].filter(([, , roles]) => !roles || !role || roles.includes(role));
   return (
     <>
       <section className="page-hero">
@@ -342,6 +344,200 @@ export function AdminCatalogPage() {
           </div>
         </>
       )}
+    </AdminShell>
+  );
+}
+
+const ROLE_LABELS = {
+  admin: ['Admin — everything', 'অ্যাডমিন — সবকিছু'],
+  manager: ['Manager — operations, no staff changes', 'ম্যানেজার — পরিচালনা, স্টাফ বদল নয়'],
+  support: ['Support — chat and requests', 'সাপোর্ট — চ্যাট ও অনুরোধ'],
+  'hotel-manager': ['Hotel manager — own hotel only', 'হোটেল ম্যানেজার — শুধু নিজের হোটেল'],
+  guest: ['Guest — no staff access', 'অতিথি — স্টাফ প্রবেশ নেই'],
+};
+export const roleLabel = (lang, role) => L(lang, ...(ROLE_LABELS[role] || [role, role]));
+
+function HotelPicker({ hotels, value, onChange, lang }) {
+  const [q, setQ] = useState('');
+  const shown = hotels.filter((h) => !q || h.name.toLowerCase().includes(q.toLowerCase())
+    || h.citySlug.includes(q.toLowerCase()));
+  return (
+    <div className="hotel-picker">
+      <input aria-label={L(lang, 'Search hotels to assign', 'নিযুক্ত করতে হোটেল খুঁজুন')} value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder={L(lang, 'Search hotel or city to assign…', 'নিযুক্ত করতে হোটেল বা শহর খুঁজুন…')} />
+      <div className="hotel-picker-list">
+        {shown.map((h) => (
+          <label key={h.slug}>
+            <input type="checkbox" checked={value.includes(h.slug)}
+              onChange={(e) => onChange(e.target.checked
+                ? [...value, h.slug] : value.filter((s) => s !== h.slug))} />
+            <span>{h.name}</span><span className="muted-sm">{h.citySlug}</span>
+          </label>
+        ))}
+      </div>
+      <p className="form-note">{value.length} {L(lang, 'hotel(s) assigned', 'হোটেল নিযুক্ত')}</p>
+    </div>
+  );
+}
+
+export function AdminStaffPage() {
+  const { lang, num } = useApp();
+  const admin = useAdmin();
+  const [data, setData] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [hotels, setHotels] = useState([]);
+  const [invite, setInvite] = useState({ email: '', role: 'support', hotelSlugs: [] });
+  const [edits, setEdits] = useState({});
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const isAdmin = admin.staff?.role === 'admin';
+
+  const load = useCallback(async () => {
+    try {
+      setData(await admin.call('/api/admin/staff'));
+      setUsers(await admin.call('/api/admin/users'));
+      const catalog = await admin.call('/api/admin/catalog').catch(() => ({ hotels: [] }));
+      setHotels(catalog.hotels || []);
+      setError('');
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang]);
+  useEffect(() => { if (admin.staff) load(); }, [admin.staff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (fn, okText) => {
+    setError(''); setNotice('');
+    try { const r = await fn(); setNotice(r?.note || okText); await load(); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  };
+  const editOf = (u) => edits[u.id] || { role: u.role, hotelSlugs: u.hotelSlugs || [] };
+
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'Staff & roles', 'স্টাফ ও ভূমিকা')}
+      sub={L(lang, 'Admin, manager, support and hotel manager (own hotel only). Invite by email — access activates when that email signs up.',
+        'অ্যাডমিন, ম্যানেজার, সাপোর্ট ও হোটেল ম্যানেজার (শুধু নিজের হোটেল)। ইমেইলে আমন্ত্রণ দিন — ওই ইমেইলে সাইন আপ করলেই প্রবেশ চালু।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      {notice ? <div className="notice" style={{ marginBottom: 16 }}>{notice}</div> : null}
+      {!isAdmin && admin.staff ? (
+        <div className="notice warn" style={{ marginBottom: 16 }}>
+          {L(lang, 'You can view staff. Only an admin can invite or change roles.',
+            'আপনি স্টাফ দেখতে পারবেন। শুধু অ্যাডমিন আমন্ত্রণ বা ভূমিকা বদলাতে পারেন।')}
+        </div>
+      ) : null}
+
+      {isAdmin ? (
+        <div className="panel">
+          <h2>{L(lang, 'Invite staff by email', 'ইমেইলে স্টাফ আমন্ত্রণ')}</h2>
+          <form className="form" onSubmit={(e) => {
+            e.preventDefault();
+            act(() => admin.call('/api/admin/staff/invite', { method: 'POST', body: invite }),
+              L(lang, 'Invite saved.', 'আমন্ত্রণ সংরক্ষিত।'));
+          }}>
+            <div className="admin-filter">
+              <input type="email" required aria-label="Email" value={invite.email}
+                onChange={(e) => setInvite({ ...invite, email: e.target.value })}
+                placeholder={L(lang, 'staff@example.com', 'staff@example.com')} />
+              <select aria-label={L(lang, 'Role', 'ভূমিকা')} value={invite.role}
+                onChange={(e) => setInvite({ ...invite, role: e.target.value })}>
+                {['admin', 'manager', 'support', 'hotel-manager'].map((r) => (
+                  <option key={r} value={r}>{roleLabel(lang, r)}</option>
+                ))}
+              </select>
+            </div>
+            {invite.role === 'hotel-manager' ? (
+              <HotelPicker hotels={hotels} lang={lang} value={invite.hotelSlugs}
+                onChange={(hotelSlugs) => setInvite({ ...invite, hotelSlugs })} />
+            ) : null}
+            <button type="submit" className="btn btn-gold btn-sm">
+              {L(lang, 'Send invite', 'আমন্ত্রণ পাঠান')}
+            </button>
+            <p className="form-note">
+              {L(lang, 'If the email already has an account the role applies at once. Otherwise it activates on signup with that email.',
+                'ইমেইলে ইতিমধ্যে অ্যাকাউন্ট থাকলে ভূমিকা সঙ্গে সঙ্গে প্রযোজ্য। নাহলে ওই ইমেইলে সাইন আপ করলে চালু হবে।')}
+            </p>
+          </form>
+        </div>
+      ) : null}
+
+      <div className="panel">
+        <h2>{L(lang, 'Current staff', 'বর্তমান স্টাফ')} ({num(data?.staff?.length || 0)})</h2>
+        {!data ? <p className="form-note">{L(lang, 'Loading…', 'লোড হচ্ছে…')}</p> : null}
+        {data && data.staff.length === 0 ? (
+          <p className="form-note">{L(lang, 'No staff accounts yet. Access is by admin token / admin email until you invite staff.',
+            'এখনো স্টাফ অ্যাকাউন্ট নেই। আমন্ত্রণ না দেওয়া পর্যন্ত অ্যাডমিন টোকেন/ইমেইল দিয়েই প্রবেশ।')}</p>
+        ) : null}
+        {(data?.staff || []).map((u) => {
+          const edit = editOf(u);
+          return (
+            <article key={u.id} className="staff-row">
+              <div>
+                <strong>{u.name}</strong> <span className="muted-sm">{u.email}</span><br />
+                <span className="pay-pill pay-pending_verification">{roleLabel(lang, u.role)}</span>
+                {u.hotelSlugs?.length ? (
+                  <span className="muted-sm"> {u.hotelSlugs.map((s) => hotels.find((h) => h.slug === s)?.name || s).join(', ')}</span>
+                ) : null}
+              </div>
+              {isAdmin ? (
+                <div className="staff-edit">
+                  <select aria-label={`${u.email} role`} value={edit.role}
+                    onChange={(e) => setEdits({ ...edits, [u.id]: { ...edit, role: e.target.value } })}>
+                    {['guest', 'admin', 'manager', 'support', 'hotel-manager'].map((r) => (
+                      <option key={r} value={r}>{roleLabel(lang, r)}</option>
+                    ))}
+                  </select>
+                  {edit.role === 'hotel-manager' ? (
+                    <HotelPicker hotels={hotels} lang={lang} value={edit.hotelSlugs}
+                      onChange={(hotelSlugs) => setEdits({ ...edits, [u.id]: { ...edit, hotelSlugs } })} />
+                  ) : null}
+                  <button type="button" className="btn btn-outline btn-sm"
+                    onClick={() => act(() => admin.call(`/api/admin/staff/${u.id}`,
+                      { method: 'PATCH', body: edit }), L(lang, 'Role saved.', 'ভূমিকা সংরক্ষিত।'))}>
+                    {L(lang, 'Save role', 'ভূমিকা সংরক্ষণ')}
+                  </button>
+                </div>
+              ) : null}
+            </article>
+          );
+        })}
+      </div>
+
+      <div className="panel">
+        <h2>{L(lang, 'Invites', 'আমন্ত্রণ')}</h2>
+        {(data?.invites || []).length === 0
+          ? <p className="form-note">{L(lang, 'No invites yet.', 'এখনো আমন্ত্রণ নেই।')}</p> : null}
+        {(data?.invites || []).map((i) => (
+          <p key={i.id} className="booking-meta">
+            <span><strong>{i.email}</strong></span>
+            <span>{roleLabel(lang, i.role)}</span>
+            <span className={`pay-pill ${i.status === 'claimed' ? 'pay-verified' : i.status === 'revoked' ? 'pay-rejected' : 'pay-pending_verification'}`}>{i.status}</span>
+            {isAdmin && i.status === 'invited' ? (
+              <button type="button" className="btn btn-outline btn-sm btn-danger"
+                onClick={() => act(() => admin.call(`/api/admin/staff/invites/${i.id}`,
+                  { method: 'PATCH', body: { status: 'revoked' } }),
+                L(lang, 'Invite revoked.', 'আমন্ত্রণ বাতিল।'))}>
+                {L(lang, 'Revoke', 'বাতিল করুন')}
+              </button>
+            ) : null}
+          </p>
+        ))}
+      </div>
+
+      <div className="panel">
+        <h2>{L(lang, 'All users', 'সব ব্যবহারকারী')} ({num(users.length)})</h2>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead><tr><th>{L(lang, 'Name', 'নাম')}</th><th>Email</th>
+              <th>{L(lang, 'Role', 'ভূমিকা')}</th><th>{L(lang, 'Joined', 'যোগ দিয়েছেন')}</th></tr></thead>
+            <tbody>
+              {users.slice(0, 100).map((u) => (
+                <tr key={u.id}><td>{u.name}</td><td>{u.email}</td>
+                  <td>{roleLabel(lang, u.role)}</td>
+                  <td>{u.createdAt ? String(u.createdAt).slice(0, 10) : '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </AdminShell>
   );
 }

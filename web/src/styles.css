@@ -357,3 +357,13 @@ main { min-height: 60vh; }
 .inline-field input, .catalog-rooms input[type="number"] { width: 104px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-family: var(--sans); font-size: 14.5px; background: #fff; }
 .live-switch { display: inline-flex; gap: 7px; align-items: center; font-weight: 800; cursor: pointer; padding-bottom: 8px; }
 .catalog-rooms { min-width: 640px; }
+
+.hotel-picker { display: grid; gap: 10px; }
+.hotel-picker > input { padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); font-size: 15px; background: #fffdf7; }
+.hotel-picker-list { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 2px; background: #fff; }
+.hotel-picker-list label { display: flex; gap: 9px; align-items: center; padding: 7px 9px; border-radius: 8px; cursor: pointer; font-size: 14.5px; }
+.hotel-picker-list label:hover { background: #fdf6df; }
+.hotel-picker-list .muted-sm { margin-left: auto; }
+.staff-row { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; display: grid; gap: 12px; background: #fffdf7; }
+.staff-edit { display: grid; gap: 10px; justify-items: start; }
+.staff-edit select { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--sans); font-size: 14.5px; background: #fff; max-width: 100%; }

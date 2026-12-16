@@ -450,3 +450,108 @@ test('catalog management: price, discount, room count and live/hide reflect publ
   await req('/api/admin/catalog/cities/sylhet', { method: 'PATCH', admin, body: { live: true } });
   assert.equal((await req('/api/cities/sylhet')).status, 200);
 });
+
+test('staff roles: invite claimed on signup, manager/support limits enforced', async () => {
+  const admin = 'test-admin-token';
+  const invite = await req('/api/admin/staff/invite', {
+    method: 'POST', admin, body: { email: 'manager@example.com', role: 'manager' },
+  });
+  assert.equal(invite.status, 201);
+  const signup = await req('/api/auth/signup', {
+    method: 'POST',
+    body: { name: 'Mina Manager', email: 'manager@example.com', password: 'password123' },
+  });
+  assert.equal(signup.data.user.role, 'manager');
+  const mgrToken = signup.data.token;
+  assert.equal((await req('/api/admin/dashboard', { token: mgrToken })).status, 200);
+  assert.equal((await req('/api/admin/payments', { token: mgrToken })).status, 200);
+  assert.equal((await req('/api/admin/staff', { token: mgrToken })).status, 200);
+  const mgrInvite = await req('/api/admin/staff/invite', {
+    method: 'POST', token: mgrToken, body: { email: 'x@example.com', role: 'support' },
+  });
+  assert.equal(mgrInvite.status, 403);
+
+  await req('/api/admin/staff/invite', {
+    method: 'POST', admin, body: { email: 'support@example.com', role: 'support' },
+  });
+  const supportSignup = await req('/api/auth/signup', {
+    method: 'POST',
+    body: { name: 'Sami Support', email: 'support@example.com', password: 'password123' },
+  });
+  const supToken = supportSignup.data.token;
+  assert.equal(supportSignup.data.user.role, 'support');
+  assert.equal((await req('/api/admin/dashboard', { token: supToken })).status, 200);
+  assert.equal((await req('/api/admin/requests', { token: supToken })).status, 200);
+  assert.equal((await req('/api/admin/catalog', { token: supToken })).status, 403);
+  assert.equal((await req('/api/admin/payments', { token: supToken })).status, 403);
+  assert.equal((await req('/api/admin/users', { token: supToken })).status, 403);
+
+  const revoked = await req('/api/admin/staff/invite', {
+    method: 'POST', admin, body: { email: 'gone@example.com', role: 'support' },
+  });
+  await req(`/api/admin/staff/invites/${revoked.data.invite.id}`, {
+    method: 'PATCH', admin, body: { status: 'revoked' },
+  });
+  const goneSignup = await req('/api/auth/signup', {
+    method: 'POST',
+    body: { name: 'Gone', email: 'gone@example.com', password: 'password123' },
+  });
+  assert.equal(goneSignup.data.user.role, 'guest');
+});
+
+test('hotel manager sees and edits only the assigned hotel', async () => {
+  const admin = 'test-admin-token';
+  const other = hotels.find((h) => h.citySlug === 'dubai');
+  const invite = await req('/api/admin/staff/invite', {
+    method: 'POST', admin,
+    body: { email: 'hm@example.com', role: 'hotel-manager', hotelSlugs: [dhaka.slug] },
+  });
+  assert.equal(invite.status, 201);
+  const noHotel = await req('/api/admin/staff/invite', {
+    method: 'POST', admin, body: { email: 'hm2@example.com', role: 'hotel-manager', hotelSlugs: [] },
+  });
+  assert.equal(noHotel.status, 400);
+  const signup = await req('/api/auth/signup', {
+    method: 'POST',
+    body: { name: 'Hasan Hotel', email: 'hm@example.com', password: 'password123' },
+  });
+  assert.equal(signup.data.user.role, 'hotel-manager');
+  assert.deepEqual(signup.data.user.hotelSlugs, [dhaka.slug]);
+  const hm = signup.data.token;
+
+  const dash = await req('/api/admin/dashboard', { token: hm });
+  assert.equal(dash.data.totals.liveHotels, 1);
+  assert.equal(dash.data.totals.users, null);
+  const catalog = await req('/api/admin/catalog', { token: hm });
+  assert.equal(catalog.data.hotels.length, 1);
+  assert.equal(catalog.data.hotels[0].slug, dhaka.slug);
+  const bookings = await req('/api/admin/bookings', { token: hm });
+  assert.ok(bookings.data.every((b) => b.hotelSlug === dhaka.slug));
+  const payments = await req('/api/admin/payments', { token: hm });
+  assert.ok(payments.data.every((p) => !p.booking || p.booking.hotelSlug === dhaka.slug));
+
+  const ownRoom = roomsForHotel(dhaka.slug)[1];
+  const ownPatch = await req(`/api/admin/catalog/rooms/${ownRoom.id}`, {
+    method: 'PATCH', token: hm, body: { availableRooms: ownRoom.availableRooms },
+  });
+  assert.equal(ownPatch.status, 200);
+  const otherRoom = roomsForHotel(other.slug)[0];
+  const otherPatch = await req(`/api/admin/catalog/rooms/${otherRoom.id}`, {
+    method: 'PATCH', token: hm, body: { priceUsd: 1 },
+  });
+  assert.equal(otherPatch.status, 403);
+  const otherHotel = await req(`/api/admin/catalog/hotels/${other.slug}`, {
+    method: 'PATCH', token: hm, body: { live: false },
+  });
+  assert.equal(otherHotel.status, 403);
+  assert.equal((await req('/api/admin/catalog/cities/dhaka', {
+    method: 'PATCH', token: hm, body: { live: false },
+  })).status, 403);
+
+  // Inviting an existing account applies the role immediately.
+  const applied = await req('/api/admin/staff/invite', {
+    method: 'POST', admin, body: { email: 'gone@example.com', role: 'support' },
+  });
+  assert.equal(applied.data.applied, 'existing-account');
+  assert.equal(applied.data.user.role, 'support');
+});
