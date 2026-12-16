@@ -9,7 +9,7 @@ import { api, apiErrorText } from '../api.js';
 function PageHero({ title, sub, image }) {
   return (
     <section className="page-hero">
-      {image ? <Photo src={imgUrl(image)} alt={`${title} — StayLantern luxury hotels`} label="StayLantern" /> : null}
+      {image ? <Photo src={imgUrl(image)} alt={`${title} — StayLantern luxury hotels`} label="StayLantern" eager /> : null}
       {image ? <div className="hero-shade" /> : null}
       <div className="wrap page-hero-inner">
         <h1>{title}</h1>

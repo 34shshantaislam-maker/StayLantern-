@@ -158,7 +158,7 @@ export function Footer() {
 }
 
 /** Photo with a designed gradient + lantern fallback while images load / if missing. */
-export function Photo({ src, alt, className = '', label = '' }) {
+export function Photo({ src, alt, className = '', label = '', eager = false }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   return (
@@ -168,7 +168,9 @@ export function Photo({ src, alt, className = '', label = '' }) {
         {label ? <span>{label}</span> : null}
       </div>
       {!failed && (
-        <img src={src} alt={alt} loading="lazy"
+        <img src={src} alt={alt || label} width={1200} height={800}
+          loading={eager ? 'eager' : 'lazy'} decoding="async"
+          {...(eager ? { fetchpriority: 'high' } : {})}
           className={loaded ? 'loaded' : ''}
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)} />

@@ -1,27 +1,57 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { Header, Footer } from './components.jsx';
-import { HomePage } from './pages/home.jsx';
-import { HotelsPage, CitiesPage, CityPage } from './pages/listing.jsx';
-import { HotelPage, RoomPage, BookPage } from './pages/hotel.jsx';
-import { LoginPage, SignupPage, ProfilePage } from './pages/account.jsx';
-import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
-import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
-import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import { api } from './api.js';
-import { ChatWidget } from './chat.jsx';
 import { initAnalytics, trackPageview } from './analytics.js';
 import { useSeo } from './seo.js';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
-import {
-  AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage, AdminChatPage,
-  AdminGuidesPage, AdminAnalyticsPage,
-} from './pages/admin.jsx';
-import {
-  AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
-  OffersPage, CorporatePage, WeddingPage, NotFoundPage,
-} from './pages/static.jsx';
+
+// Route-level code splitting: each page group loads on first visit, so the
+// first paint ships only the shell, catalog seed and the current page.
+const lazyPage = (load, name) => lazy(() => load().then((m) => ({ default: m[name] })));
+const HomePage = lazyPage(() => import('./pages/home.jsx'), 'HomePage');
+const HotelsPage = lazyPage(() => import('./pages/listing.jsx'), 'HotelsPage');
+const CitiesPage = lazyPage(() => import('./pages/listing.jsx'), 'CitiesPage');
+const CityPage = lazyPage(() => import('./pages/listing.jsx'), 'CityPage');
+const HotelPage = lazyPage(() => import('./pages/hotel.jsx'), 'HotelPage');
+const RoomPage = lazyPage(() => import('./pages/hotel.jsx'), 'RoomPage');
+const BookPage = lazyPage(() => import('./pages/hotel.jsx'), 'BookPage');
+const LoginPage = lazyPage(() => import('./pages/account.jsx'), 'LoginPage');
+const SignupPage = lazyPage(() => import('./pages/account.jsx'), 'SignupPage');
+const ProfilePage = lazyPage(() => import('./pages/account.jsx'), 'ProfilePage');
+const PaymentPage = lazyPage(() => import('./pages/payment.jsx'), 'PaymentPage');
+const AdminPaymentsPage = lazyPage(() => import('./pages/payment.jsx'), 'AdminPaymentsPage');
+const MyBookingsPage = lazyPage(() => import('./pages/mybookings.jsx'), 'MyBookingsPage');
+const LookupPage = lazyPage(() => import('./pages/mybookings.jsx'), 'LookupPage');
+const WishlistPage = lazyPage(() => import('./pages/saved.jsx'), 'WishlistPage');
+const ComparePage = lazyPage(() => import('./pages/saved.jsx'), 'ComparePage');
+const AdminDashboardPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminDashboardPage');
+const AdminCatalogPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminCatalogPage');
+const AdminStaffPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminStaffPage');
+const AdminOffersPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminOffersPage');
+const AdminChatPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminChatPage');
+const AdminGuidesPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminGuidesPage');
+const AdminAnalyticsPage = lazyPage(() => import('./pages/admin.jsx'), 'AdminAnalyticsPage');
+const AboutPage = lazyPage(() => import('./pages/static.jsx'), 'AboutPage');
+const ContactPage = lazyPage(() => import('./pages/static.jsx'), 'ContactPage');
+const FaqPage = lazyPage(() => import('./pages/static.jsx'), 'FaqPage');
+const TermsPage = lazyPage(() => import('./pages/static.jsx'), 'TermsPage');
+const PrivacyPage = lazyPage(() => import('./pages/static.jsx'), 'PrivacyPage');
+const RefundPage = lazyPage(() => import('./pages/static.jsx'), 'RefundPage');
+const OffersPage = lazyPage(() => import('./pages/static.jsx'), 'OffersPage');
+const CorporatePage = lazyPage(() => import('./pages/static.jsx'), 'CorporatePage');
+const WeddingPage = lazyPage(() => import('./pages/static.jsx'), 'WeddingPage');
+const NotFoundPage = lazyPage(() => import('./pages/static.jsx'), 'NotFoundPage');
+const ChatWidget = lazyPage(() => import('./chat.jsx'), 'ChatWidget');
+
+function PageFallback() {
+  return (
+    <section className="section" role="status" aria-live="polite">
+      <div className="wrap empty-state"><p>Loading…</p></div>
+    </section>
+  );
+}
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -51,7 +81,8 @@ export default function App() {
     <>
       <ScrollTop />
       <Header />
-      <main>
+      <main id="main-content">
+        <Suspense fallback={<PageFallback />}>
         <Routes key={catalogVersion}>
           <Route path="/" element={<HomePage />} />
           <Route path="/hotels" element={<HotelsPage />} />
@@ -87,9 +118,10 @@ export default function App() {
           <Route path="/wedding" element={<WeddingPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
       </main>
       <Footer />
-      <ChatWidget />
+      <Suspense fallback={null}><ChatWidget /></Suspense>
     </>
   );
 }

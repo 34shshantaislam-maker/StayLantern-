@@ -26,6 +26,7 @@ import {
   captchaConfig, verifyCaptcha, findDuplicateBooking, bookingVelocityExceeded,
   activityLogger, buildBackup,
 } from './security.js';
+import { compression, cacheHeaders } from './performance.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -39,6 +40,8 @@ export function createApp(store = memoryStore(), { dbReady = false, rateLimits }
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
   app.use(securityHeaders);
+  app.use(compression);
+  app.use(cacheHeaders);
   app.use(corsMiddleware);
   app.use(rateLimiter(rateLimits));
   app.use(express.json({ limit: '100kb' }));

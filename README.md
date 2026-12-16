@@ -88,3 +88,21 @@ Check-in reminders queue automatically for confirmed bookings within 3 days.
 Run API tests with `cd server && npm test`.
 
 For GitHub Pages project hosting, build with `VITE_BASE=/StayLantern-/`.
+
+## Performance
+
+Route-level code splitting (`React.lazy` per page group), lazy images with
+async decoding (hero/gallery images eager with `fetchpriority=high`), gzip
+compression and cache headers on the API, ETag revalidation for catalog
+reads. Bundle audit (production build, `VITE_BASE=/StayLantern-/`):
+
+| Bundle | Before | After |
+|---|---|---|
+| Initial JS chunk | 391,241 B (single chunk) | 267,011 B |
+| Home route JS (initial + home chunk) | 391,241 B | 272,870 B |
+| Lazy page chunks | — | 11 chunks, 4.4–51.5 kB each (admin largest) |
+| CSS | 31,437 B | 31,437 B |
+| Total JS (all routes) | 391,241 B | 420,959 B across 12 chunks |
+
+The initial chunk still carries the shared 25-city / 62-hotel / 248-room seed
+catalog so the site browses correctly on static hosting with no API.

@@ -85,7 +85,7 @@ export function HomePage() {
   return (
     <>
       <section className="hero">
-        <Photo src={imgUrl('images/hero.webp')} alt="Luxury StayLantern hotel glowing at dusk with a lantern-lit pool" label="StayLantern" />
+        <Photo src={imgUrl('images/hero.webp')} alt="Luxury StayLantern hotel glowing at dusk with a lantern-lit pool" label="StayLantern" eager />
         <div className="hero-shade" />
         <div className="wrap hero-inner">
           <h1>{lang === 'bn' ? <>আজ রাতে <em>সুন্দর</em> কোথাও থাকুন</> : <>Stay somewhere <em>beautiful</em> tonight</>}</h1>

@@ -70,7 +70,7 @@ export function HotelPage() {
         <div className="wrap detail-grid">
           <div>
             <div className="gallery-main">
-              <Photo src={imgUrl(hotel.image)} alt={`${hotel.name} hotel exterior in ${hotel.area}`} label={hotel.name} />
+              <Photo src={imgUrl(hotel.image)} alt={`${hotel.name} hotel exterior in ${hotel.area}`} label={hotel.name} eager />
             </div>
             <div className="gallery-thumbs">
               {hotel.gallery.map((g, i) => (
@@ -291,7 +291,7 @@ export function RoomPage() {
           <div>
             <div className="gallery-main">
               <Photo src={imgUrl(hotel.image)}
-                alt={`${room.nameEn} at ${hotel.name} in ${city.name}`} label={hotel.name} />
+                alt={`${room.nameEn} at ${hotel.name} in ${city.name}`} label={hotel.name} eager />
             </div>
             <div className="panel" style={{ marginTop: 24 }}>
               <h2>{L('About this room', 'এই রুম সম্পর্কে')}</h2>
