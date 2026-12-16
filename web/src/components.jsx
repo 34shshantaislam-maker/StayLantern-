@@ -127,6 +127,7 @@ export function Footer() {
             <li><Link to="/refund">{t('refund')}</Link></li>
             <li><Link to="/lookup">{t('lookupBooking')}</Link></li>
             <li><Link to="/my-bookings">{t('myBookings')}</Link></li>
+            <li><Link to="/admin">Admin</Link></li>
           </ul>
         </div>
         <div>

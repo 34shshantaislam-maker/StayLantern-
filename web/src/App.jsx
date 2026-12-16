@@ -9,6 +9,7 @@ import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
 import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
 import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
+import { AdminDashboardPage } from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
   OffersPage, CorporatePage, WeddingPage, NotFoundPage,
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/payment/:bookingId" element={<PaymentPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />
           <Route path="/my-bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />
           <Route path="/lookup" element={<LookupPage />} />

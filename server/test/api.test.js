@@ -375,3 +375,24 @@ test('my bookings lists account bookings; password change works', async () => {
   });
   assert.equal(login.status, 200);
 });
+
+test('admin dashboard totals and bookings list need staff access', async () => {
+  const denied = await req('/api/admin/dashboard');
+  assert.equal(denied.status, 403);
+  const me = await req('/api/admin/me', { admin: 'test-admin-token' });
+  assert.equal(me.data.staff.role, 'admin');
+  const dash = await req('/api/admin/dashboard', { admin: 'test-admin-token' });
+  assert.equal(dash.status, 200);
+  assert.ok(dash.data.totals.bookings >= 5);
+  assert.ok(dash.data.totals.verifiedAdvanceUsd > 0);
+  assert.ok(dash.data.totals.dueAtCheckinUsd > 0);
+  assert.equal(dash.data.totals.liveHotels, 62);
+  assert.equal(dash.data.totals.liveRooms, 248);
+  assert.ok(dash.data.totals.users >= 1);
+  assert.ok(dash.data.recentBookings.length >= 1);
+  const list = await req('/api/admin/bookings?status=confirmed', { admin: 'test-admin-token' });
+  assert.ok(list.data.length >= 1);
+  assert.ok(list.data.every((b) => b.rawStatus === 'confirmed'));
+  const guestDenied = await req('/api/admin/bookings', { token });
+  assert.equal(guestDenied.status, 403);
+});

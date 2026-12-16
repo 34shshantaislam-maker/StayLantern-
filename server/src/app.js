@@ -14,6 +14,7 @@ import {
   parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData, cancelBooking, requestId,
 } from './booking.js';
 import { authUser } from './auth.js';
+import { requireStaff, ALL_STAFF, scoped } from './staff.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -568,6 +569,66 @@ ${record.details}`,
     const updated = await store.update('requests', req.params.id, { status });
     if (!updated) return res.status(404).json({ error: 'Request not found' });
     return res.json({ request: updated });
+  }));
+
+  // ---------- Admin dashboard ----------
+  const staffOnly = requireStaff(store, ALL_STAFF);
+  const sum = (rows, key) => Math.round(rows.reduce((s, r) => s + (Number(r[key]) || 0), 0) * 100) / 100;
+
+  app.get('/api/admin/me', staffOnly, (req, res) => res.json({ staff: req.staff }));
+
+  app.get('/api/admin/dashboard', staffOnly, wrap(async (req, res) => {
+    const staff = req.staff;
+    const bookings = scoped(staff, await store.find('bookings'));
+    const bookingIds = new Set(bookings.map((b) => b.id));
+    const payments = (await store.find('payments')).filter((p) => bookingIds.has(p.bookingId));
+    const active = bookings.filter((b) => b.status !== 'cancelled');
+    const byStatus = {};
+    for (const b of bookings) byStatus[b.status] = (byStatus[b.status] || 0) + 1;
+    const canSeeUsers = ['admin', 'manager'].includes(staff.role);
+    const liveHotels = staff.hotelSlugs ? hotels.filter((h) => staff.hotelSlugs.includes(h.slug)) : hotels;
+    const liveSlugs = new Set(liveHotels.map((h) => h.slug));
+    return res.json({
+      staff,
+      totals: {
+        bookings: bookings.length,
+        byStatus,
+        confirmed: byStatus.confirmed || 0,
+        pendingPayment: byStatus.pending_payment || 0,
+        cancelled: byStatus.cancelled || 0,
+        verifiedAdvanceUsd: sum(payments.filter((p) => p.status === 'verified'), 'amountUsd'),
+        pendingAdvanceUsd: sum(payments.filter((p) => p.status === 'pending_verification'), 'amountUsd'),
+        pendingPayments: payments.filter((p) => p.status === 'pending_verification').length,
+        dueAtCheckinUsd: sum(active, 'dueAtCheckinUsd'),
+        confirmedDueUsd: sum(bookings.filter((b) => b.status === 'confirmed'), 'dueAtCheckinUsd'),
+        revenueUsd: sum(active, 'totalUsd'),
+        refundsPendingUsd: sum(bookings.filter((b) => b.refundStatus === 'pending'), 'refundUsd'),
+        users: canSeeUsers ? (await store.find('users')).length : null,
+        liveHotels: liveHotels.length,
+        liveRooms: rooms.filter((r) => liveSlugs.has(r.hotelSlug)).length,
+        cities: cities.length,
+        openRequests: staff.hotelSlugs ? null
+          : (await store.find('requests', (r) => r.status === 'new')).length,
+        waitingWaitlist: scoped(staff, await store.find('waitlist', (x) => x.status === 'waiting')).length,
+      },
+      recentBookings: bookings
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .slice(0, 10).map(publicBooking),
+      bdtRate: BDT_RATE(),
+    });
+  }));
+
+  app.get('/api/admin/bookings', staffOnly, wrap(async (req, res) => {
+    const q = String(req.query.q || '').toLowerCase();
+    let rows = scoped(req.staff, await store.find('bookings'));
+    if (req.query.status) rows = rows.filter((b) => b.status === req.query.status);
+    if (req.query.hotel) rows = rows.filter((b) => b.hotelSlug === req.query.hotel);
+    if (q) {
+      rows = rows.filter((b) => [b.id, b.guestName, b.guestEmail, b.hotelSlug]
+        .some((v) => String(v || '').toLowerCase().includes(q)));
+    }
+    rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json(rows.slice(0, 500).map(publicBooking));
   }));
 
   // __FEATURE_ROUTES__
