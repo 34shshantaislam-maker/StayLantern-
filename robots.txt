@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /signup
+Disallow: /profile
+Disallow: /my-bookings
+Disallow: /wishlist
+Disallow: /compare
+Disallow: /book
+Disallow: /payment
+Disallow: /lookup
+Disallow: /admin
+
+Sitemap: https://34shshantaislam-maker.github.io/StayLantern-/sitemap.xml
