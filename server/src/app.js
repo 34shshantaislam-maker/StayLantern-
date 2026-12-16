@@ -11,7 +11,7 @@ import {
 } from './auth.js';
 import { queueEmail } from './email.js';
 import {
-  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess,
+  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData,
 } from './booking.js';
 import { authUser } from './auth.js';
 
@@ -249,6 +249,114 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     }
     const payments = await store.find('payments', (p) => p.bookingId === booking.id);
     return res.json({ booking: publicBooking(booking), payments });
+  }));
+
+
+  // ---------- Payment: card + bKash, manual verification ----------
+  // Until gateway merchant keys exist, the guest pays by card link / bKash and
+  // submits the transaction ID. Nothing is ever marked paid automatically —
+  // an admin verifies each payment before the booking is confirmed.
+  app.get('/api/payments/config', (req, res) => res.json({
+    methods: ['card', 'bkash'],
+    bkashNumber: process.env.BKASH_NUMBER || '',
+    bkashConfigured: Boolean(process.env.BKASH_NUMBER),
+    cardGatewayConfigured: Boolean(process.env.CARD_GATEWAY_KEY),
+    bdtRate: BDT_RATE(),
+    note: 'Payments are verified manually. Your booking confirms after verification.',
+  }));
+
+  app.post('/api/bookings/:id/payments', wrap(async (req, res) => {
+    const booking = await store.findOne('bookings', (b) => b.id === req.params.id.toUpperCase());
+    req.auth = authUser(req);
+    if (!booking || !bookingAccess(req, booking)) {
+      return res.status(404).json({ error: 'Booking not found. Check the booking ID and email.' });
+    }
+    if (booking.status === 'cancelled') return res.status(409).json({ error: 'This booking is cancelled' });
+    if (booking.paymentStatus === 'verified') {
+      return res.status(409).json({ error: 'Advance already verified for this booking' });
+    }
+    const { method, txnId, payerRef } = req.body || {};
+    if (!['card', 'bkash'].includes(method)) return res.status(400).json({ error: 'Choose card or bKash' });
+    if (!txnId?.trim() || txnId.trim().length < 4) {
+      return res.status(400).json({ error: 'Enter the transaction ID from your payment' });
+    }
+    const cleanTxn = txnId.trim().toUpperCase();
+    const duplicate = await store.findOne('payments',
+      (p) => p.txnId === cleanTxn && p.status !== 'rejected');
+    if (duplicate) {
+      return res.status(409).json({ error: 'This transaction ID has already been submitted' });
+    }
+    const payment = await store.insert('payments', {
+      id: newId('pay'), bookingId: booking.id, userId: booking.userId || '',
+      guestEmail: booking.guestEmail, method,
+      amountUsd: booking.advanceUsd,
+      amountBdt: Math.round(booking.advanceUsd * BDT_RATE()),
+      txnId: cleanTxn, payerRef: (payerRef || '').trim(),
+      status: 'pending_verification', createdAt: nowIso(),
+    });
+    await store.update('bookings', booking.id, { paymentStatus: 'pending_verification' });
+    await queueEmail(store, {
+      to: booking.guestEmail, lang: booking.lang || 'en', template: 'payment_submitted',
+      relatedId: booking.id, data: { ...emailData(booking), method, txnId: cleanTxn },
+    });
+    return res.status(201).json({
+      payment,
+      booking: publicBooking({ ...booking, paymentStatus: 'pending_verification' }),
+      note: 'Payment submitted for verification. This is not confirmed paid yet — we email you once verified.',
+    });
+  }));
+
+  app.get('/api/admin/payments', requireAdmin, wrap(async (req, res) => {
+    const status = req.query.status;
+    const payments = (await store.find('payments', (p) => !status || p.status === status))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const enriched = [];
+    for (const p of payments) {
+      const booking = await store.findOne('bookings', (b) => b.id === p.bookingId);
+      enriched.push({ ...p, booking: booking ? publicBooking(booking) : null });
+    }
+    return res.json(enriched);
+  }));
+
+  app.post('/api/admin/payments/:id/verify', requireAdmin, wrap(async (req, res) => {
+    const payment = await store.findOne('payments', (p) => p.id === req.params.id);
+    if (!payment) return res.status(404).json({ error: 'Payment not found' });
+    if (payment.status === 'verified') return res.status(409).json({ error: 'Payment already verified' });
+    const booking = await store.findOne('bookings', (b) => b.id === payment.bookingId);
+    if (!booking || booking.status === 'cancelled') {
+      return res.status(409).json({ error: 'Booking is cancelled; refund the guest instead of verifying' });
+    }
+    const updated = await store.update('payments', payment.id, {
+      status: 'verified', verifiedAt: nowIso(),
+      verifiedBy: authUser(req)?.email || 'admin-token',
+    });
+    const confirmed = await store.update('bookings', booking.id, {
+      status: 'confirmed', paymentStatus: 'verified',
+    });
+    await queueEmail(store, {
+      to: booking.guestEmail, lang: booking.lang || 'en', template: 'payment_verified',
+      relatedId: booking.id, data: emailData(confirmed),
+    });
+    return res.json({ payment: updated, booking: publicBooking(confirmed) });
+  }));
+
+  app.post('/api/admin/payments/:id/reject', requireAdmin, wrap(async (req, res) => {
+    const payment = await store.findOne('payments', (p) => p.id === req.params.id);
+    if (!payment) return res.status(404).json({ error: 'Payment not found' });
+    if (payment.status === 'verified') return res.status(409).json({ error: 'Verified payments cannot be rejected' });
+    const updated = await store.update('payments', payment.id, {
+      status: 'rejected', rejectReason: (req.body?.reason || '').trim(),
+    });
+    const booking = await store.findOne('bookings', (b) => b.id === payment.bookingId);
+    if (booking && booking.paymentStatus !== 'verified') {
+      await store.update('bookings', booking.id, { paymentStatus: 'rejected' });
+      await queueEmail(store, {
+        to: booking.guestEmail, lang: booking.lang || 'en', template: 'payment_rejected',
+        relatedId: booking.id,
+        data: { ...emailData(booking), reason: updated.rejectReason },
+      });
+    }
+    return res.json({ payment: updated, booking: booking ? publicBooking(booking) : null });
   }));
 
   // __FEATURE_ROUTES__

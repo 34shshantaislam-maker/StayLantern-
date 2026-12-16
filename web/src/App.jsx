@@ -5,6 +5,7 @@ import { HomePage } from './pages/home.jsx';
 import { HotelsPage, CitiesPage, CityPage } from './pages/listing.jsx';
 import { HotelPage, BookPage } from './pages/hotel.jsx';
 import { LoginPage, SignupPage, ProfilePage } from './pages/account.jsx';
+import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
@@ -33,6 +34,8 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+          <Route path="/payment/:bookingId" element={<PaymentPage />} />
+          <Route path="/admin/payments" element={<AdminPaymentsPage />} />
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
