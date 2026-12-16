@@ -34,7 +34,11 @@ export function HotelsPage() {
     setRoomCount(Number(params.get('rooms') || 0));
   }, [params]);
 
-  const countries = useMemo(() => [...new Set(cities.map((c) => c.country))].sort(), []);
+  const countries = useMemo(() => {
+    const seen = new Map();
+    cities.forEach((c) => { if (!seen.has(c.country)) seen.set(c.country, c.countryBn); });
+    return [...seen.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, []);
   const results = useMemo(() => searchHotels({
     city: city || undefined,
     country: country || undefined,
@@ -77,7 +81,7 @@ export function HotelsPage() {
               <label htmlFor="f-country">{t('country')}</label>
               <select id="f-country" value={country} onChange={(e) => setCountry(e.target.value)}>
                 <option value="">{t('allCountries')}</option>
-                {countries.map((c) => <option key={c} value={c}>{c}</option>)}
+                {countries.map(([en, bn]) => <option key={en} value={en}>{lang === 'bn' ? bn : en}</option>)}
               </select>
             </div>
             <div className="filter-group">

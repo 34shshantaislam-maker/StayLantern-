@@ -125,21 +125,33 @@ const dict = {
 const AppCtx = createContext(null);
 
 export function AppProvider({ children }) {
-  const [lang, setLang] = useState(() => localStorage.getItem('sl-lang') || 'en');
-  const [currency, setCurrency] = useState(() => localStorage.getItem('sl-currency') || 'USD');
-  useEffect(() => { localStorage.setItem('sl-lang', lang); document.documentElement.lang = lang; }, [lang]);
+  const [lang, setLang] = useState(() => {
+    const q = new URLSearchParams(window.location.search).get('lang');
+    return q === 'bn' || q === 'en' ? q : localStorage.getItem('sl-lang') || 'en';
+  });
+  const [currency, setCurrency] = useState(() => {
+    const q = new URLSearchParams(window.location.search).get('currency');
+    return q === 'BDT' || q === 'USD' ? q : localStorage.getItem('sl-currency') || 'USD';
+  });
+  useEffect(() => {
+    localStorage.setItem('sl-lang', lang);
+    document.documentElement.lang = lang;
+    document.title = lang === 'bn'
+      ? 'StayLantern — আরামদায়ক থাকা, সৎ দাম'
+      : 'StayLantern — Comfortable stay, honest price';
+  }, [lang]);
   useEffect(() => { localStorage.setItem('sl-currency', currency); }, [currency]);
 
   const value = useMemo(() => {
     const t = (key) => dict[lang][key] || dict.en[key] || key;
+    const num = (n) => (lang === 'bn' ? String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]) : String(n));
     const money = (usd) => {
       if (currency === 'BDT') {
         const bdt = Math.round((usd * BDT_RATE) / 10) * 10;
-        return `৳${bdt.toLocaleString('en-IN')}`;
+        return `৳${num(bdt.toLocaleString('en-IN'))}`;
       }
-      return `$${Math.round(usd).toLocaleString('en-US')}`;
+      return `$${num(Math.round(usd).toLocaleString('en-US'))}`;
     };
-    const num = (n) => (lang === 'bn' ? String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]) : String(n));
     return { lang, setLang, currency, setCurrency, t, money, num };
   }, [lang, currency]);
 
