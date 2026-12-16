@@ -34,3 +34,21 @@ they can go live — until then those flows are clearly marked as pending, never
 ## Contact
 
 Dhaka, Bangladesh · Phone 01568244774 · 34sh.shantaislam@gmail.com
+
+## Pages
+
+`/` home · `/hotels` listing with filters · `/cities` · `/city/:slug` guide ·
+`/hotel/:slug` detail · `/book/:slug` reserve with 20/80 price breakdown ·
+`/offers` · `/about` · `/contact` · `/faq` · `/terms` · `/privacy` ·
+`/refund` · `/corporate` · `/wedding`
+
+## API
+
+`GET /api/health` · `/api/stats` · `/api/cities` · `/api/cities/:slug` ·
+`/api/hotels` (filters: city, country, q, minPrice, maxPrice, stars,
+minRating, amenities, breakfast, guests, rooms, sort) · `/api/hotels/:slug` ·
+`/api/search` · `/api/rooms` · `/api/reviews` · `/api/offers` ·
+`/api/guides` · `/api/guides/:slug` · `/api/amenities` ·
+`POST /api/contact` (queued honestly until SMTP is configured)
+
+For GitHub Pages project hosting, build with `VITE_BASE=/StayLantern-/`.

@@ -350,7 +350,7 @@ export const guides = cities.map((c) => ({
   image: c.image,
   bodyEn: [
     `${c.name}, ${c.country} — ${c.taglineEn.charAt(0).toLowerCase()}${c.taglineEn.slice(1)}. StayLantern lists ${c.hotelCount} luxury 4–5 star hotels here, every rate with breakfast included and only 20% advance to confirm.`,
-    `Plan your days around ${c.attractions.slice(0, 3).map((a) => a.nameEn).join(', ')}. The best time to visit is ${c.bestTimeEn.charAt(0).toLowerCase()}${c.bestTimeEn.slice(1)}. Book early for festival weeks — the best rooms in ${c.areas.join(' and ')} go first.`,
+    `Plan your days around ${c.attractions.slice(0, 3).map((a) => a.nameEn).join(', ')}. The best time to visit: ${c.bestTimeEn}. Book early for festival weeks — the best rooms in ${c.areas.join(' and ')} go first.`,
   ],
   bodyBn: [
     `${c.nameBn}, ${c.countryBn} — ${c.taglineBn}। StayLantern এখানে ${c.hotelCount}টি বিলাসবহুল ৪–৫ স্টার হোটেল তালিকাভুক্ত করেছে, প্রতিটি রেটে নাস্তা অন্তর্ভুক্ত এবং নিশ্চিত করতে মাত্র ২০% অগ্রিম।`,

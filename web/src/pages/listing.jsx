@@ -94,12 +94,12 @@ export function HotelsPage() {
             <div className="filter-group">
               <label htmlFor="f-guests">{t('guests')}</label>
               <select id="f-guests" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>
-                <option value={0}>{t('anyRating')}</option>
+                <option value={0}>{t('anyOption')}</option>
                 {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{num(n)}+</option>)}
               </select>
               <label htmlFor="f-rooms">{t('rooms')}</label>
               <select id="f-rooms" value={roomCount} onChange={(e) => setRoomCount(Number(e.target.value))}>
-                <option value={0}>{t('anyRating')}</option>
+                <option value={0}>{t('anyOption')}</option>
                 {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{num(n)}+</option>)}
               </select>
             </div>
@@ -233,7 +233,16 @@ export function WeatherBox({ lat, lng }) {
 export function MapBox({ lat, lng, title }) {
   const d = 0.045;
   const src = `https://www.openstreetmap.org/export/embed.html?bbox=${lng - d}%2C${lat - d}%2C${lng + d}%2C${lat + d}&layer=mapnik&marker=${lat}%2C${lng}`;
-  return <iframe className="map-frame" title={title} src={src} loading="lazy" />;
+  return (
+    <>
+      <iframe className="map-frame" title={title} src={src} loading="lazy" />
+      <p style={{ margin: '10px 0 0', fontSize: 14 }}>
+        <a href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=13/${lat}/${lng}`} target="_blank" rel="noreferrer">
+          📍 OpenStreetMap ↗
+        </a>
+      </p>
+    </>
+  );
 }
 
 export function CityPage() {
