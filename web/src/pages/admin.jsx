@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useApp } from '../context.jsx';
 import { useAuth } from '../auth.jsx';
-import { api, apiErrorText } from '../api.js';
+import { api, apiErrorText, downloadCsv } from '../api.js';
+import { GA_ID } from '../analytics.js';
 import { L } from './booking.jsx';
 
 // Shared admin shell: staff log in with their account (role checked on the
@@ -34,6 +35,7 @@ export function AdminShell({ title, sub, children, admin }) {
     ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/chat', L(lang, 'Support chat', 'সাপোর্ট চ্যাট'), ['admin', 'manager', 'support']],
+    ['/admin/analytics', L(lang, 'Analytics', 'বিশ্লেষণ'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/guides', L(lang, 'City guides', 'শহর গাইড'), ['admin', 'manager']],
     ['/admin/offers', L(lang, 'Offers', 'অফার'), ['admin', 'manager']],
     ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
@@ -932,6 +934,168 @@ export function AdminGuidesPage() {
           )}
         </div>
       </div>
+    </AdminShell>
+  );
+}
+
+function BarChart({ series, lang, money }) {
+  const max = Math.max(1, ...series.map((d) => d.revenueUsd));
+  const shown = series.filter((d, i) => series.length <= 31 || i % Math.ceil(series.length / 31) === 0);
+  return (
+    <div>
+      <div className="bar-chart" role="img"
+        aria-label={L(lang, 'Booking value per day chart', 'প্রতিদিনের বুকিং মূল্যের চার্ট')}>
+        {shown.map((d) => (
+          <div key={d.date} className="bar-col" title={`${d.date}: ${d.bookings} bookings, ${money(d.revenueUsd)}`}>
+            <span className="bar-value">{d.bookings || ''}</span>
+            <div className="bar" style={{ height: `${Math.max(2, (d.revenueUsd / max) * 100)}%` }} />
+            <span className="bar-label">{d.date.slice(5)}</span>
+          </div>
+        ))}
+      </div>
+      <p className="form-note">
+        {L(lang, 'Bars: booking value per day. Number on top: bookings that day.',
+          'বার: প্রতিদিনের বুকিং মূল্য। ওপরে সংখ্যা: ওই দিনের বুকিং।')}
+      </p>
+    </div>
+  );
+}
+
+function RankBars({ rows, lang, money, num }) {
+  const max = Math.max(1, ...rows.map((r) => r.revenueUsd));
+  if (!rows.length) return <p className="form-note">{L(lang, 'No bookings yet.', 'এখনো বুকিং নেই।')}</p>;
+  return (
+    <div className="rank-bars">
+      {rows.map((r) => (
+        <div key={r.key} className="rank-row">
+          <span className="rank-label">{r.label}</span>
+          <span className="rank-track"><span style={{ width: `${(r.revenueUsd / max) * 100}%` }} /></span>
+          <span className="rank-value">{money(r.revenueUsd)} · {num(r.bookings)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function AdminAnalyticsPage() {
+  const { lang, money, num } = useApp();
+  const admin = useAdmin();
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    try { setData(await admin.call(`/api/admin/analytics?days=${days}`)); setError(''); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang, days]);
+  useEffect(() => { if (admin.staff) load(); }, [admin.staff, days]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const exportCsv = async (kind) => {
+    setError(''); setNotice('');
+    try {
+      await downloadCsv(`/api/admin/export/${kind}.csv`, `staylantern-${kind}.csv`, admin.token);
+      setNotice(L(lang, `${kind} CSV downloaded.`, `${kind} CSV ডাউনলোড হয়েছে।`));
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  };
+
+  const totals = data?.totals;
+  const statusTotal = Math.max(1, Object.values(data?.byStatus || {}).reduce((s, n) => s + n, 0));
+  const confirmedPct = Math.round(((data?.byStatus?.confirmed || 0) / statusTotal) * 100);
+  const pendingPct = Math.round(((data?.byStatus?.pending_payment || 0) / statusTotal) * 100);
+
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'Analytics', 'বিশ্লেষণ')}
+      sub={L(lang, 'Real booking, revenue and payment numbers from the system — charts and CSV export. No invented data.',
+        'সিস্টেমের আসল বুকিং, আয় ও পেমেন্ট সংখ্যা — চার্ট ও CSV রপ্তানি। কোনো বানানো তথ্য নেই।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      {notice ? <div className="notice" style={{ marginBottom: 16 }}>{notice}</div> : null}
+      <div className="admin-filter">
+        {[7, 30, 90, 365].map((d) => (
+          <button key={d} type="button" onClick={() => setDays(d)}
+            className={`btn btn-sm ${days === d ? 'btn-navy' : 'btn-outline'}`}>
+            {num(d)} {L(lang, 'days', 'দিন')}
+          </button>
+        ))}
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn btn-gold btn-sm" onClick={() => exportCsv('bookings')}>
+          {L(lang, 'Bookings CSV', 'বুকিং CSV')}
+        </button>
+        {admin.staff?.role !== 'hotel-manager' ? (
+          <button type="button" className="btn btn-gold btn-sm" onClick={() => exportCsv('users')}>
+            {L(lang, 'Users CSV', 'ব্যবহারকারী CSV')}
+          </button>
+        ) : null}
+        <button type="button" className="btn btn-gold btn-sm" onClick={() => exportCsv('revenue')}>
+          {L(lang, 'Revenue CSV', 'আয় CSV')}
+        </button>
+      </div>
+      {!totals ? <div className="panel">{L(lang, 'Loading analytics…', 'বিশ্লেষণ লোড হচ্ছে…')}</div> : (
+        <>
+          <div className="stat-grid">
+            <StatCard label={L(lang, 'Booking value', 'বুকিং মূল্য')} value={money(totals.revenueUsd)}
+              sub={`${num(totals.bookings)} ${L(lang, 'bookings', 'বুকিং')}`} />
+            <StatCard label={L(lang, 'Verified advance', 'যাচাইকৃত অগ্রিম')} value={money(totals.verifiedAdvanceUsd)} />
+            <StatCard label={L(lang, 'Due at check-in', 'চেক-ইনে বাকি')} value={money(totals.dueAtCheckinUsd)} />
+            <StatCard label={L(lang, 'Average booking', 'গড় বুকিং')} value={money(totals.avgBookingUsd)}
+              sub={`${num(totals.roomNightsSold)} ${L(lang, 'room-nights sold', 'রুম-রাত বিক্রি')}`} />
+            {totals.users != null ? (
+              <StatCard label={L(lang, 'Users', 'ব্যবহারকারী')} value={num(totals.users)} />
+            ) : null}
+            <StatCard label={L(lang, 'Refunds pending', 'ফেরত অপেক্ষমাণ')} value={money(totals.refundsPendingUsd)} />
+          </div>
+
+          <div className="panel">
+            <h2>{L(lang, `Last ${days} days`, `গত ${num(days)} দিন`)}</h2>
+            <BarChart series={data.series} lang={lang} money={money} />
+          </div>
+
+          <div className="chat-admin-grid">
+            <div className="panel">
+              <h2>{L(lang, 'Booking status', 'বুকিং অবস্থা')}</h2>
+              <div className="donut-wrap">
+                <div className="donut" role="img" aria-label={`${confirmedPct}% confirmed`}
+                  style={{ background: `conic-gradient(var(--green) 0 ${confirmedPct}%, var(--gold) ${confirmedPct}% ${confirmedPct + pendingPct}%, #d8d2c2 ${confirmedPct + pendingPct}% 100%)` }}>
+                  <span>{num(confirmedPct)}%</span>
+                </div>
+                <ul className="donut-legend">
+                  {Object.entries(data.byStatus).map(([status, count]) => (
+                    <li key={status}><span className={`status-pill st-${status}`}>{status}</span> {num(count)}</li>
+                  ))}
+                </ul>
+              </div>
+              <h3>{L(lang, 'Payments by method', 'পদ্ধতি অনুযায়ী পেমেন্ট')}</h3>
+              {Object.entries(data.byPayment).map(([method, row]) => (
+                <p key={method} className="booking-meta">
+                  <span><strong>{method === 'bkash' ? 'bKash' : L(lang, 'Card', 'কার্ড')}</strong></span>
+                  <span>{num(row.count)} {L(lang, 'submitted', 'জমা')}</span>
+                  <span>{money(row.verifiedUsd)} {L(lang, 'verified', 'যাচাইকৃত')}</span>
+                </p>
+              ))}
+              {Object.keys(data.byPayment).length === 0
+                ? <p className="form-note">{L(lang, 'No payments submitted yet.', 'এখনো পেমেন্ট জমা হয়নি।')}</p> : null}
+            </div>
+            <div className="panel">
+              <h2>{L(lang, 'Top cities by booking value', 'বুকিং মূল্যে সেরা শহর')}</h2>
+              <RankBars rows={data.byCity} lang={lang} money={money} num={num} />
+              <h2 style={{ marginTop: 26 }}>{L(lang, 'Top hotels by booking value', 'বুকিং মূল্যে সেরা হোটেল')}</h2>
+              <RankBars rows={data.byHotel} lang={lang} money={money} num={num} />
+            </div>
+          </div>
+
+          <div className="panel">
+            <h2>Google Analytics</h2>
+            {GA_ID ? (
+              <p>{L(lang, `GA is connected (${GA_ID}). Page views are sent to Google Analytics; see traffic in your GA dashboard.`,
+                `GA সংযুক্ত (${GA_ID})। পৃষ্ঠা দেখা Google Analytics-এ পাঠানো হয়; ট্রাফিক GA ড্যাশবোর্ডে দেখুন।`)}</p>
+            ) : (
+              <p>{L(lang, 'GA is not connected yet — nothing is tracked. Set VITE_GA_ID in the web environment (and GA_MEASUREMENT_ID on the server) with your GA measurement ID to turn it on.',
+                'GA এখনো সংযুক্ত নয় — কিছুই ট্র্যাক হয় না। চালু করতে ওয়েব এনভায়রনমেন্টে VITE_GA_ID (ও সার্ভারে GA_MEASUREMENT_ID) আপনার GA আইডি দিয়ে সেট করুন।')}</p>
+            )}
+          </div>
+        </>
+      )}
     </AdminShell>
   );
 }

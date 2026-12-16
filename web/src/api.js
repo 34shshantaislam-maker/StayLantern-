@@ -39,3 +39,26 @@ export const apiErrorText = (err, lang) => {
   }
   return err.message;
 };
+
+export async function downloadCsv(path, filename, adminToken) {
+  if (!API_BASE) throw new Error('API_NOT_CONFIGURED');
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      ...(getToken() ? { authorization: `Bearer ${getToken()}` } : {}),
+      ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

@@ -11,10 +11,11 @@ import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
 import { api } from './api.js';
 import { ChatWidget } from './chat.jsx';
+import { initAnalytics, trackPageview } from './analytics.js';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
 import {
   AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage, AdminChatPage,
-  AdminGuidesPage,
+  AdminGuidesPage, AdminAnalyticsPage,
 } from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
@@ -23,7 +24,11 @@ import {
 
 function ScrollTop() {
   const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    initAnalytics();
+    trackPageview(pathname);
+  }, [pathname]);
   return null;
 }
 
@@ -59,6 +64,7 @@ export default function App() {
           <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/admin/catalog" element={<AdminCatalogPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
+          <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
           <Route path="/admin/guides" element={<AdminGuidesPage />} />
           <Route path="/admin/offers" element={<AdminOffersPage />} />
           <Route path="/admin/staff" element={<AdminStaffPage />} />

@@ -407,3 +407,21 @@ main { min-height: 60vh; }
 .chat-thread-last { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px) { .chat-admin-grid { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .chat-widget { right: 12px; bottom: 12px; } }
+
+.bar-chart { display: flex; align-items: stretch; gap: 4px; height: 220px; border-bottom: 2px solid var(--line); padding-top: 18px; overflow-x: auto; }
+.bar-col { flex: 1 0 22px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 22px; }
+.bar { width: 70%; min-height: 3px; background: linear-gradient(180deg, var(--gold-2), var(--gold-dark)); border-radius: 5px 5px 0 0; }
+.bar-value { font-size: 12px; font-weight: 800; color: var(--navy); }
+.bar-label { font-size: 10.5px; color: var(--muted); transform: rotate(-38deg); transform-origin: top left; white-space: nowrap; height: 26px; }
+.rank-bars { display: grid; gap: 10px; }
+.rank-row { display: grid; grid-template-columns: minmax(110px, 1fr) 1.4fr auto; gap: 12px; align-items: center; font-size: 14px; }
+.rank-label { overflow-wrap: anywhere; font-weight: 600; }
+.rank-track { background: #f0e8d5; border-radius: 999px; height: 13px; overflow: hidden; }
+.rank-track span { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), var(--navy-3)); border-radius: 999px; }
+.rank-value { font-weight: 700; white-space: nowrap; }
+.donut-wrap { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.donut { width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; position: relative; flex: none; }
+.donut::after { content: ''; position: absolute; inset: 24px; background: var(--paper); border-radius: 50%; }
+.donut span { position: relative; z-index: 1; font-family: var(--serif); font-size: 30px; font-weight: 700; color: var(--navy); }
+.donut-legend { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+@media (max-width: 560px) { .rank-row { grid-template-columns: 1fr auto; } .rank-track { grid-column: 1 / -1; order: 3; } }

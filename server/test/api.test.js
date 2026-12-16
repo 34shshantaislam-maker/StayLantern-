@@ -739,3 +739,45 @@ test('city guides: draft hides publicly, publish shows EN/BN edits', async () =>
   assert.deepEqual(live.data.bodyEn, ['Edited English paragraph.']);
   assert.equal((await req('/api/cities/dhaka')).data.guide.titleEn, 'Dhaka guide — edited');
 });
+
+test('analytics totals, series and CSV exports', async () => {
+  const admin = 'test-admin-token';
+  const denied = await req('/api/admin/analytics', { token });
+  assert.equal(denied.status, 403);
+  const data = await req('/api/admin/analytics?days=30', { admin });
+  assert.equal(data.status, 200);
+  assert.equal(data.data.series.length, 30);
+  assert.ok(data.data.totals.bookings >= 5);
+  assert.ok(data.data.totals.revenueUsd > 0);
+  assert.ok(data.data.totals.verifiedAdvanceUsd > 0);
+  assert.ok(data.data.totals.roomNightsSold > 0);
+  assert.ok(data.data.byCity.length >= 1);
+  assert.equal(data.data.gaConfigured, false);
+
+  for (const kind of ['bookings', 'users', 'revenue']) {
+    const res = await fetch(`${base}/api/admin/export/${kind}.csv`, {
+      headers: { 'x-admin-token': admin },
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /text\/csv/);
+    const text = await res.text();
+    assert.ok(text.split('\n').length >= 2, `${kind} csv has rows`);
+    if (kind === 'bookings') assert.match(text, /booking_id/);
+    if (kind === 'users') assert.match(text, /guest@example\.com/);
+    if (kind === 'revenue') assert.match(text, /verified_advance_usd/);
+  }
+  const supportLogin = await req('/api/auth/login', {
+    method: 'POST', body: { email: 'support@example.com', password: 'password123' },
+  });
+  assert.equal((await req('/api/admin/analytics', { token: supportLogin.data.token })).status, 403);
+  const hmLogin = await req('/api/auth/login', {
+    method: 'POST', body: { email: 'hm@example.com', password: 'password123' },
+  });
+  const hmAnalytics = await req('/api/admin/analytics', { token: hmLogin.data.token });
+  assert.equal(hmAnalytics.status, 200);
+  assert.equal(hmAnalytics.data.totals.users, null);
+  const hmUsers = await fetch(`${base}/api/admin/export/users.csv`, {
+    headers: { authorization: `Bearer ${hmLogin.data.token}` },
+  });
+  assert.equal(hmUsers.status, 403);
+});

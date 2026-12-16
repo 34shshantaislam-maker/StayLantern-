@@ -1073,6 +1073,133 @@ ${record.details}`,
     return res.json({ guide: normalizeGuide(updated) });
   }));
 
+  // ---------- Analytics + CSV export ----------
+  const analyticsStaff = requireStaff(store, ['admin', 'manager', 'hotel-manager']);
+
+  app.get('/api/admin/analytics', analyticsStaff, wrap(async (req, res) => {
+    const days = Math.max(7, Math.min(365, Number(req.query.days) || 30));
+    const bookings = scoped(req.staff, await store.find('bookings'));
+    const bookingIds = new Set(bookings.map((b) => b.id));
+    const payments = (await store.find('payments')).filter((p) => bookingIds.has(p.bookingId));
+    const active = bookings.filter((b) => b.status !== 'cancelled');
+    const series = [];
+    for (let i = days - 1; i >= 0; i -= 1) {
+      const date = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
+      const dayBookings = bookings.filter((b) => String(b.createdAt).slice(0, 10) === date);
+      const dayVerified = payments.filter((p) => p.status === 'verified'
+        && String(p.verifiedAt || '').slice(0, 10) === date);
+      series.push({
+        date,
+        bookings: dayBookings.length,
+        revenueUsd: sum(dayBookings.filter((b) => b.status !== 'cancelled'), 'totalUsd'),
+        verifiedAdvanceUsd: sum(dayVerified, 'amountUsd'),
+      });
+    }
+    const group = (rows, keyOf, labelOf) => {
+      const map = new Map();
+      for (const row of rows) {
+        const key = keyOf(row);
+        if (!map.has(key)) map.set(key, { key, label: labelOf(row), bookings: 0, revenueUsd: 0 });
+        const entry = map.get(key);
+        entry.bookings += 1;
+        entry.revenueUsd = Math.round((entry.revenueUsd + (row.totalUsd || 0)) * 100) / 100;
+      }
+      return [...map.values()].sort((a, b) => b.revenueUsd - a.revenueUsd);
+    };
+    const byStatus = {};
+    for (const b of bookings) byStatus[b.status] = (byStatus[b.status] || 0) + 1;
+    const byPayment = {};
+    for (const p of payments) {
+      byPayment[p.method] = byPayment[p.method] || { count: 0, verifiedUsd: 0 };
+      byPayment[p.method].count += 1;
+      if (p.status === 'verified') byPayment[p.method].verifiedUsd += p.amountUsd || 0;
+    }
+    return res.json({
+      days, series, byStatus, byPayment,
+      byCity: group(active, (b) => hotelBySlug(b.hotelSlug)?.citySlug || '',
+        (b) => cityBySlug(hotelBySlug(b.hotelSlug)?.citySlug)?.name || '').slice(0, 10),
+      byHotel: group(active, (b) => b.hotelSlug,
+        (b) => hotelBySlug(b.hotelSlug)?.name || b.hotelSlug).slice(0, 10),
+      totals: {
+        bookings: bookings.length,
+        revenueUsd: sum(active, 'totalUsd'),
+        verifiedAdvanceUsd: sum(payments.filter((p) => p.status === 'verified'), 'amountUsd'),
+        dueAtCheckinUsd: sum(active, 'dueAtCheckinUsd'),
+        refundsPendingUsd: sum(bookings.filter((b) => b.refundStatus === 'pending'), 'refundUsd'),
+        roomNightsSold: active.reduce((s, b) => s + (b.nights || 0) * (b.roomsCount || 1), 0),
+        avgBookingUsd: active.length ? Math.round((sum(active, 'totalUsd') / active.length) * 100) / 100 : 0,
+        users: ['admin', 'manager'].includes(req.staff.role)
+          ? (await store.find('users')).length : null,
+      },
+      gaConfigured: Boolean(process.env.GA_MEASUREMENT_ID),
+      bdtRate: BDT_RATE(),
+    });
+  }));
+
+  const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const sendCsv = (res, filename, header, rows) => {
+    const body = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+    res.setHeader('content-type', 'text/csv; charset=utf-8');
+    res.setHeader('content-disposition', `attachment; filename="${filename}"`);
+    return res.send(`\uFEFF${body}\n`);
+  };
+
+  app.get('/api/admin/export/:kind', analyticsStaff, wrap(async (req, res) => {
+    const kind = req.params.kind.replace(/\.csv$/, '');
+    if (kind === 'users') {
+      if (!['admin', 'manager'].includes(req.staff.role)) {
+        return res.status(403).json({ error: 'Your role cannot export users.' });
+      }
+      const users = await store.find('users');
+      return sendCsv(res, 'staylantern-users.csv',
+        ['id', 'name', 'email', 'phone', 'role', 'provider', 'lang', 'joined'],
+        users.map((u) => [u.id, u.name, u.email, u.phone, u.role || 'guest',
+          u.provider || 'email', u.lang || 'en', u.createdAt || '']));
+    }
+    const bookings = scoped(req.staff, await store.find('bookings'))
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    if (kind === 'bookings') {
+      return sendCsv(res, 'staylantern-bookings.csv',
+        ['booking_id', 'created', 'guest_name', 'guest_email', 'guest_phone', 'hotel', 'city',
+          'room_type', 'checkin', 'checkout', 'nights', 'guests', 'rooms', 'coupon',
+          'subtotal_usd', 'discount_usd', 'total_usd', 'advance_usd', 'due_at_checkin_usd',
+          'status', 'payment_status', 'refund_usd'],
+        bookings.map((b) => {
+          const hotel = hotelBySlug(b.hotelSlug);
+          return [b.id, b.createdAt, b.guestName, b.guestEmail, b.guestPhone,
+            hotel?.name || b.hotelSlug, cityBySlug(hotel?.citySlug)?.name || '',
+            b.roomType, b.checkin, b.checkout, b.nights, b.guests, b.roomsCount,
+            b.couponCode || '', b.subtotalUsd, b.discountUsd, b.totalUsd, b.advanceUsd,
+            b.dueAtCheckinUsd, b.status, b.paymentStatus, b.refundUsd || 0];
+        }));
+    }
+    if (kind === 'revenue') {
+      const payments = await store.find('payments');
+      const verifiedByBooking = new Map(payments.filter((p) => p.status === 'verified')
+        .map((p) => [p.bookingId, p.amountUsd]));
+      const byDay = new Map();
+      for (const b of bookings.filter((x) => x.status !== 'cancelled')) {
+        const date = String(b.createdAt).slice(0, 10);
+        if (!byDay.has(date)) {
+          byDay.set(date, { date, bookings: 0, totalUsd: 0, advanceUsd: 0, verifiedAdvanceUsd: 0, dueUsd: 0 });
+        }
+        const row = byDay.get(date);
+        row.bookings += 1;
+        row.totalUsd += b.totalUsd || 0;
+        row.advanceUsd += b.advanceUsd || 0;
+        row.verifiedAdvanceUsd += verifiedByBooking.get(b.id) || 0;
+        row.dueUsd += b.dueAtCheckinUsd || 0;
+      }
+      const rows = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+      return sendCsv(res, 'staylantern-revenue.csv',
+        ['date', 'bookings', 'booking_value_usd', 'advance_due_usd',
+          'verified_advance_usd', 'due_at_checkin_usd'],
+        rows.map((r) => [r.date, r.bookings, r.totalUsd.toFixed(2), r.advanceUsd.toFixed(2),
+          r.verifiedAdvanceUsd.toFixed(2), r.dueUsd.toFixed(2)]));
+    }
+    return res.status(404).json({ error: 'Export must be bookings, users or revenue' });
+  }));
+
   // __FEATURE_ROUTES__
 
   // ---------- Contact ----------
