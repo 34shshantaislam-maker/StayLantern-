@@ -3,6 +3,7 @@ import { Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Header, Footer } from './components.jsx';
 import { HomePage } from './pages/home.jsx';
 import { HotelsPage, CitiesPage, CityPage } from './pages/listing.jsx';
+import { HotelPage, BookPage } from './pages/hotel.jsx';
 import { useApp } from './context.jsx';
 
 function ScrollTop() {
@@ -32,6 +33,8 @@ export default function App() {
           <Route path="/hotels" element={<HotelsPage />} />
           <Route path="/cities" element={<CitiesPage />} />
           <Route path="/city/:slug" element={<CityPage />} />
+          <Route path="/hotel/:slug" element={<HotelPage />} />
+          <Route path="/book/:slug" element={<BookPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
