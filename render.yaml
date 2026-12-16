@@ -1,0 +1,59 @@
+# Render blueprint for the StayLantern API (free tier).
+# In Render: New -> Blueprint -> select this repo. Fill the sync:false
+# variables in the dashboard; never commit real secrets.
+services:
+  - type: web
+    name: staylantern-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: SITE_URL
+        value: https://34shshantaislam-maker.github.io/StayLantern-
+      - key: BDT_RATE
+        value: "120"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: FACEBOOK_APP_ID
+        sync: false
+      - key: FACEBOOK_APP_SECRET
+        sync: false
+      - key: BKASH_NUMBER
+        sync: false
+      - key: CARD_GATEWAY_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: GA_MEASUREMENT_ID
+        sync: false
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: TURNSTILE_SITE_KEY
+        sync: false

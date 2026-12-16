@@ -1,0 +1,11 @@
+# Railway/Nixpacks build for the API when deploying from the repo root.
+providers = ["node"]
+
+[phases.install]
+cmds = ["cd server && npm ci"]
+
+[phases.build]
+cmds = ["echo 'StayLantern API: no build step'"]
+
+[start]
+cmd = "cd server && npm start"

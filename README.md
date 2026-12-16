@@ -38,7 +38,7 @@ Dhaka, Bangladesh · Phone 01568244774 · 34sh.shantaislam@gmail.com
 ## Pages
 
 `/` home · `/hotels` listing with filters · `/cities` · `/city/:slug` guide ·
-`/hotel/:slug` detail · `/book/:slug` real booking flow (live availability,
+`/hotel/:slug` detail · `/hotel/:slug/room/:roomSlug` room detail (248) · `/book/:slug` real booking flow (live availability,
 coupon, guest details) · `/payment/:bookingId` card/bKash advance ·
 `/login` · `/signup` · `/profile` · `/my-bookings` · `/lookup` guest booking
 lookup · `/wishlist` · `/compare` · `/offers` · `/about` · `/contact` ·
@@ -87,7 +87,26 @@ Email templates are English + Bangla and queue honestly until SMTP is set.
 Check-in reminders queue automatically for confirmed bookings within 3 days.
 Run API tests with `cd server && npm test`.
 
-For GitHub Pages project hosting, build with `VITE_BASE=/StayLantern-/`.
+SEO: per-route title/meta/OG/Twitter/canonical, EN/BN hreflang, JSON-LD
+(Organization, WebSite, Hotel/LodgingBusiness + Offer, HotelRoom, FAQPage,
+BreadcrumbList, ItemList), `GET /sitemap.xml` (347 URLs from the live
+catalog) and `GET /robots.txt` on the API, plus 347 prerendered shells in
+the web build (`npm run build` runs `web/scripts/prerender.mjs`).
+Private routes (login/profile/my-bookings/wishlist/compare/book/payment/
+admin) are `noindex`.
+
+Security: helmet-style headers + CSP/HSTS, CORS allow-list (`CLIENT_ORIGIN`),
+per-IP rate-limit buckets, input sanitization, honeypot + captcha
+config-ready (`GET /api/security/config` reports `pending` until keys are
+set), duplicate-booking/payment fraud checks, activity log
+(`GET /api/admin/activity`, admin/manager) and JSON backup
+(`GET /api/admin/backup`, admin only; `node server/scripts/backup.mjs`).
+
+Deploy: see **DEPLOY.md** — Atlas → Render (`render.yaml`) or Railway
+(`railway.json` + `nixpacks.toml`) → GitHub Pages (workflow in
+`.github/workflows/deploy-pages.yml`, local source only) or Vercel
+(`web/vercel.json`). For GitHub Pages project hosting, build with
+`VITE_BASE=/StayLantern-/`.
 
 ## Performance
 
