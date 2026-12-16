@@ -30,6 +30,7 @@ export function AdminShell({ title, sub, children, admin }) {
   const { lang } = useApp();
   const tabs = [
     ['/admin', L(lang, 'Dashboard', 'ড্যাশবোর্ড')],
+    ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম')],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট')],
   ];
   return (
@@ -200,5 +201,147 @@ export function BookingRows({ rows }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function AdminCatalogPage() {
+  const { lang, money, num } = useApp();
+  const admin = useAdmin();
+  const [catalog, setCatalog] = useState(null);
+  const [city, setCity] = useState('');
+  const [q, setQ] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [drafts, setDrafts] = useState({});
+
+  const load = useCallback(async () => {
+    try { setCatalog(await admin.call('/api/admin/catalog')); setError(''); }
+    catch (err) { setError(apiErrorText(err, lang)); }
+  }, [admin, lang]);
+  useEffect(() => { if (admin.staff) load(); }, [admin.staff]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = async (path, body, label) => {
+    setError(''); setNotice('');
+    try {
+      await admin.call(path, { method: 'PATCH', body });
+      setNotice(L(lang, `${label} saved — the public site now shows the change.`,
+        `${label} সংরক্ষিত — পাবলিক সাইটে এখন পরিবর্তন দেখাচ্ছে।`));
+      await load();
+    } catch (err) { setError(apiErrorText(err, lang)); }
+  };
+  const draft = (id, key, fallback) => drafts[`${id}:${key}`] ?? fallback;
+  const setDraft = (id, key, value) => setDrafts({ ...drafts, [`${id}:${key}`]: value });
+
+  const hotels = (catalog?.hotels || []).filter((h) => (!city || h.citySlug === city)
+    && (!q || h.name.toLowerCase().includes(q.toLowerCase())));
+  const cityName = (slug) => {
+    const c = catalog?.cities.find((x) => x.slug === slug);
+    return c ? (lang === 'bn' ? c.nameBn : c.name) : slug;
+  };
+
+  return (
+    <AdminShell admin={admin}
+      title={L(lang, 'Hotels, rooms & cities', 'হোটেল, রুম ও শহর')}
+      sub={L(lang, 'Price, discount, room count and live/hide. Every change reflects on the public site and in booking prices at once.',
+        'দাম, ছাড়, রুমের সংখ্যা ও লাইভ/লুকান। প্রতিটি পরিবর্তন সঙ্গে সঙ্গে পাবলিক সাইট ও বুকিং দামে দেখায়।')}>
+      {error ? <div className="notice warn">{error}</div> : null}
+      {notice ? <div className="notice" style={{ marginBottom: 16 }}>{notice}</div> : null}
+      {!catalog ? <div className="panel">{L(lang, 'Loading catalog…', 'ক্যাটালগ লোড হচ্ছে…')}</div> : (
+        <>
+          <div className="panel">
+            <h2>{L(lang, 'Cities', 'শহর')} ({num(catalog.cities.filter((c) => c.live).length)}/{num(catalog.cities.length)} {L(lang, 'live', 'লাইভ')})</h2>
+            <div className="city-toggle-grid">
+              {catalog.cities.map((c) => (
+                <label key={c.slug} className={`city-toggle${c.live ? '' : ' off'}`}>
+                  <input type="checkbox" checked={c.live}
+                    onChange={(e) => save(`/api/admin/catalog/cities/${c.slug}`, { live: e.target.checked },
+                      lang === 'bn' ? c.nameBn : c.name)} />
+                  <span>{lang === 'bn' ? c.nameBn : c.name}</span>
+                  <span className="muted-sm">{c.live ? L(lang, 'Live', 'লাইভ') : L(lang, 'Hidden', 'লুকানো')}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel">
+            <h2>{L(lang, 'Hotels & rooms', 'হোটেল ও রুম')}</h2>
+            <div className="admin-filter">
+              <input aria-label={L(lang, 'Search hotels', 'হোটেল খুঁজুন')} value={q}
+                onChange={(e) => setQ(e.target.value)} placeholder={L(lang, 'Search hotel name', 'হোটেলের নাম খুঁজুন')} />
+              <select aria-label={L(lang, 'City', 'শহর')} value={city} onChange={(e) => setCity(e.target.value)}>
+                <option value="">{L(lang, 'All cities', 'সব শহর')}</option>
+                {catalog.cities.map((c) => (
+                  <option key={c.slug} value={c.slug}>{lang === 'bn' ? c.nameBn : c.name}</option>
+                ))}
+              </select>
+            </div>
+            <p className="form-note">{num(hotels.length)} {L(lang, 'hotels shown. Prices are per night in USD; guests see USD/BDT on the site.',
+              'হোটেল দেখাচ্ছে। দাম প্রতি রাত USD-তে; অতিথিরা সাইটে USD/BDT দেখেন।')}</p>
+            {hotels.map((h) => (
+              <article key={h.slug} className={`catalog-hotel${h.live ? '' : ' is-hidden'}`}>
+                <div className="catalog-hotel-head">
+                  <div>
+                    <strong>{h.name}</strong>
+                    <span className="muted-sm"> · {cityName(h.citySlug)} · {num(h.star)}★ · {L(lang, 'from', 'শুরু')} {money(h.priceFrom)}</span>
+                    {!h.live ? <span className="pay-pill pay-rejected">{L(lang, 'Hidden from public', 'পাবলিক থেকে লুকানো')}</span> : null}
+                  </div>
+                  <div className="catalog-hotel-actions">
+                    <label className="inline-field">
+                      {L(lang, 'Hotel discount %', 'হোটেল ছাড় %')}
+                      <input type="number" min="0" max="90" value={draft(h.slug, 'discount', h.discountPct)}
+                        onChange={(e) => setDraft(h.slug, 'discount', e.target.value)} />
+                    </label>
+                    <button type="button" className="btn btn-outline btn-sm"
+                      onClick={() => save(`/api/admin/catalog/hotels/${h.slug}`,
+                        { discountPct: Number(draft(h.slug, 'discount', h.discountPct)) }, h.name)}>
+                      {L(lang, 'Save discount', 'ছাড় সংরক্ষণ')}
+                    </button>
+                    <label className="live-switch">
+                      <input type="checkbox" checked={h.ownLive}
+                        onChange={(e) => save(`/api/admin/catalog/hotels/${h.slug}`, { live: e.target.checked }, h.name)} />
+                      {h.ownLive ? L(lang, 'Live', 'লাইভ') : L(lang, 'Hidden', 'লুকানো')}
+                    </label>
+                  </div>
+                </div>
+                <div className="admin-table-wrap">
+                  <table className="admin-table catalog-rooms">
+                    <thead><tr>
+                      <th>{L(lang, 'Room', 'রুম')}</th><th>{L(lang, 'Price USD/night', 'দাম USD/রাত')}</th>
+                      <th>{L(lang, 'Discount %', 'ছাড় %')}</th><th>{L(lang, 'Rooms available', 'উপলব্ধ রুম')}</th>
+                      <th>{L(lang, 'Live', 'লাইভ')}</th><th aria-label="Save" />
+                    </tr></thead>
+                    <tbody>
+                      {catalog.rooms.filter((r) => r.hotelSlug === h.slug).map((r) => (
+                        <tr key={r.id} className={r.live ? '' : 'is-hidden'}>
+                          <td><strong>{lang === 'bn' ? r.nameBn : r.nameEn}</strong><br />
+                            <span className="muted-sm">{L(lang, 'list', 'তালিকা')} {money(r.listPriceUsd)} · {num(r.maxGuests)} {L(lang, 'guests', 'অতিথি')}</span></td>
+                          <td><input type="number" min="1" aria-label={`${r.nameEn} price`}
+                            value={draft(r.id, 'price', r.priceUsd)}
+                            onChange={(e) => setDraft(r.id, 'price', e.target.value)} /></td>
+                          <td><input type="number" min="0" max="90" aria-label={`${r.nameEn} discount`}
+                            value={draft(r.id, 'discount', r.discountPct)}
+                            onChange={(e) => setDraft(r.id, 'discount', e.target.value)} /></td>
+                          <td><input type="number" min="0" max="500" aria-label={`${r.nameEn} rooms`}
+                            value={draft(r.id, 'count', r.availableRooms)}
+                            onChange={(e) => setDraft(r.id, 'count', e.target.value)} /></td>
+                          <td><input type="checkbox" checked={r.live} aria-label={`${r.nameEn} live`}
+                            onChange={(e) => save(`/api/admin/catalog/rooms/${r.id}`, { live: e.target.checked }, r.nameEn)} /></td>
+                          <td><button type="button" className="btn btn-gold btn-sm"
+                            onClick={() => save(`/api/admin/catalog/rooms/${r.id}`, {
+                              priceUsd: Number(draft(r.id, 'price', r.priceUsd)),
+                              discountPct: Number(draft(r.id, 'discount', r.discountPct)),
+                              availableRooms: Number(draft(r.id, 'count', r.availableRooms)),
+                            }, r.nameEn)}>{L(lang, 'Save', 'সংরক্ষণ')}</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </AdminShell>
   );
 }

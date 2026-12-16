@@ -149,3 +149,11 @@ export const Wishlist = mongoose.models.Wishlist || mongoose.model('Wishlist', w
 export const UserReview = mongoose.models.UserReview || mongoose.model('UserReview', userReviewSchema);
 export const EmailQueue = mongoose.models.EmailQueue || mongoose.model('EmailQueue', emailQueueSchema);
 export const SpecialRequest = mongoose.models.SpecialRequest || mongoose.model('SpecialRequest', specialRequestSchema);
+
+const catalogOverrideSchema = new mongoose.Schema({
+  id: { type: String, unique: true, index: true }, // city:<slug> | hotel:<slug> | room:<roomId>
+  live: Boolean, priceUsd: Number, discountPct: Number, availableRooms: Number,
+  taglineEn: String, taglineBn: String, updatedAt: String,
+}, { timestamps: true });
+export const CatalogOverride = mongoose.models.CatalogOverride
+  || mongoose.model('CatalogOverride', catalogOverrideSchema);

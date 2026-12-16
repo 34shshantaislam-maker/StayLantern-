@@ -396,3 +396,57 @@ test('admin dashboard totals and bookings list need staff access', async () => {
   const guestDenied = await req('/api/admin/bookings', { token });
   assert.equal(guestDenied.status, 403);
 });
+
+test('catalog management: price, discount, room count and live/hide reflect publicly', async () => {
+  const admin = 'test-admin-token';
+  const room = roomsForHotel(dhaka.slug)[0];
+  const denied = await req(`/api/admin/catalog/rooms/${room.id}`, {
+    method: 'PATCH', token, body: { priceUsd: 1 },
+  });
+  assert.equal(denied.status, 403);
+
+  const priced = await req(`/api/admin/catalog/rooms/${room.id}`, {
+    method: 'PATCH', admin, body: { priceUsd: 111, availableRooms: 3 },
+  });
+  assert.equal(priced.data.room.priceUsd, 111);
+  const quote = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: room.type, checkin: day(40), checkout: day(42), guests: 2 },
+  });
+  assert.equal(quote.data.pricePerNightUsd, 111);
+  const publicHotel = await req(`/api/hotels/${dhaka.slug}`);
+  assert.equal(publicHotel.data.rooms.find((r) => r.id === room.id).priceUsd, 111);
+  assert.equal(publicHotel.data.rooms.find((r) => r.id === room.id).availableRooms, 3);
+
+  const discounted = await req(`/api/admin/catalog/hotels/${dhaka.slug}`, {
+    method: 'PATCH', admin, body: { discountPct: 50 },
+  });
+  assert.equal(discounted.data.hotel.discountPct, 50);
+  await req(`/api/admin/catalog/hotels/${dhaka.slug}`, {
+    method: 'PATCH', admin, body: { discountPct: null },
+  });
+  await req(`/api/admin/catalog/rooms/${room.id}`, {
+    method: 'PATCH', admin, body: { priceUsd: null, discountPct: null, availableRooms: room.availableRooms },
+  });
+
+  await req(`/api/admin/catalog/hotels/${dhaka.slug}`, { method: 'PATCH', admin, body: { live: false } });
+  const hiddenList = await req('/api/hotels?city=dhaka');
+  assert.ok(!hiddenList.data.some((h) => h.slug === dhaka.slug));
+  assert.equal((await req(`/api/hotels/${dhaka.slug}`)).status, 404);
+  const hiddenQuote = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(40), checkout: day(42) },
+  });
+  assert.equal(hiddenQuote.status, 404);
+  const adminView = await req('/api/admin/catalog', { admin });
+  assert.equal(adminView.data.hotels.find((h) => h.slug === dhaka.slug).ownLive, false);
+  await req(`/api/admin/catalog/hotels/${dhaka.slug}`, { method: 'PATCH', admin, body: { live: true } });
+  assert.equal((await req(`/api/hotels/${dhaka.slug}`)).status, 200);
+
+  await req('/api/admin/catalog/cities/sylhet', { method: 'PATCH', admin, body: { live: false } });
+  const citiesNow = await req('/api/cities');
+  assert.ok(!citiesNow.data.some((c) => c.slug === 'sylhet'));
+  assert.equal((await req('/api/cities/sylhet')).status, 404);
+  await req('/api/admin/catalog/cities/sylhet', { method: 'PATCH', admin, body: { live: true } });
+  assert.equal((await req('/api/cities/sylhet')).status, 200);
+});

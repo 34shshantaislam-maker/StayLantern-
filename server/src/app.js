@@ -14,7 +14,8 @@ import {
   parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData, cancelBooking, requestId,
 } from './booking.js';
 import { authUser } from './auth.js';
-import { requireStaff, ALL_STAFF, scoped } from './staff.js';
+import { requireStaff, ALL_STAFF, scoped, inScope } from './staff.js';
+import { publicCatalog, adminCatalog, searchCatalog, upsertOverride } from './catalog.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -55,31 +56,46 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
   });
   app.get('/api/stats', (req, res) => res.json({ counts: COUNTS, policy: POLICY, bdtRate: BDT_RATE() }));
   app.get('/api/amenities', (req, res) => res.json(AMENITIES));
-  app.get('/api/cities', (req, res) => res.json(cities));
-  app.get('/api/cities/:slug', (req, res) => {
-    const city = cityBySlug(req.params.slug);
+  // Public catalog reads through admin overrides: hidden cities/hotels/rooms
+  // disappear and price/discount/room-count changes apply immediately.
+  app.get('/api/catalog', wrap(async (req, res) => res.json(await publicCatalog(store))));
+  app.get('/api/cities', wrap(async (req, res) => res.json((await publicCatalog(store)).cities)));
+  app.get('/api/cities/:slug', wrap(async (req, res) => {
+    const catalog = await publicCatalog(store);
+    const city = catalog.cities.find((c) => c.slug === req.params.slug);
     if (!city) return res.status(404).json({ error: 'City not found' });
-    return res.json({ ...city, hotels: hotelsInCity(city.slug), guide: guides.find((g) => g.slug === city.slug) });
-  });
-  app.get('/api/hotels', (req, res) => res.json(searchHotels(parseFilters(req.query))));
-  app.get('/api/search', (req, res) => {
-    const results = searchHotels(parseFilters(req.query));
-    res.json({ total: results.length, checkin: req.query.checkin || null, checkout: req.query.checkout || null, hotels: results });
-  });
+    return res.json({
+      ...city,
+      hotels: catalog.hotels.filter((h) => h.citySlug === city.slug),
+      guide: guides.find((g) => g.slug === city.slug),
+    });
+  }));
+  app.get('/api/hotels', wrap(async (req, res) => (
+    res.json(searchCatalog(await publicCatalog(store), parseFilters(req.query)))
+  )));
+  app.get('/api/search', wrap(async (req, res) => {
+    const results = searchCatalog(await publicCatalog(store), parseFilters(req.query));
+    return res.json({ total: results.length, checkin: req.query.checkin || null, checkout: req.query.checkout || null, hotels: results });
+  }));
   app.get('/api/hotels/:id', wrap(async (req, res) => {
-    const hotel = hotelBySlug(req.params.id) || hotels.find((h) => h.id === req.params.id);
+    const catalog = await publicCatalog(store);
+    const hotel = catalog.hotels.find((h) => h.slug === req.params.id || h.id === req.params.id);
     if (!hotel) return res.status(404).json({ error: 'Hotel not found' });
     const own = await store.find('reviews', (r) => r.hotelSlug === hotel.slug);
     return res.json({
       ...hotel,
-      city: cityBySlug(hotel.citySlug),
-      rooms: roomsForHotel(hotel.slug),
+      city: catalog.cities.find((c) => c.slug === hotel.citySlug),
+      rooms: catalog.rooms.filter((r) => r.hotelSlug === hotel.slug),
       reviews: [...own, ...reviewsForHotel(hotel.slug)],
-      similar: hotelsInCity(hotel.citySlug).filter((h) => h.slug !== hotel.slug),
+      similar: catalog.hotels.filter((h) => h.citySlug === hotel.citySlug && h.slug !== hotel.slug),
       policy: POLICY,
     });
   }));
-  app.get('/api/rooms', (req, res) => res.json(req.query.hotel ? roomsForHotel(req.query.hotel) : rooms));
+  app.get('/api/rooms', wrap(async (req, res) => {
+    const catalog = await publicCatalog(store);
+    return res.json(req.query.hotel
+      ? catalog.rooms.filter((r) => r.hotelSlug === req.query.hotel) : catalog.rooms);
+  }));
   app.get('/api/reviews', wrap(async (req, res) => {
     const own = await store.find('reviews', (r) => !req.query.hotel || r.hotelSlug === req.query.hotel);
     const seed = req.query.hotel ? reviewsForHotel(req.query.hotel) : reviews;
@@ -192,15 +208,16 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
 
   // ---------- Booking engine ----------
   app.get('/api/availability', wrap(async (req, res) => {
-    const hotel = hotelBySlug(req.query.hotel || '');
+    const catalog = await publicCatalog(store);
+    const hotel = catalog.hotels.find((h) => h.slug === req.query.hotel);
     if (!hotel) return res.status(404).json({ error: 'Hotel not found' });
     const stay = parseStay({
       hotelSlug: hotel.slug, roomType: req.query.roomType,
       checkin: req.query.checkin, checkout: req.query.checkout,
       guests: req.query.guests, roomsCount: req.query.roomsCount,
-    });
+    }, catalog);
     const roomRows = [];
-    for (const room of roomsForHotel(hotel.slug)) {
+    for (const room of catalog.rooms.filter((r) => r.hotelSlug === hotel.slug)) {
       roomRows.push({
         roomType: room.type, roomId: room.id, priceUsd: room.priceUsd,
         availableRooms: await availabilityFor(store, room, stay.checkin, stay.checkout),
@@ -213,7 +230,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
   }));
 
   app.post('/api/bookings/quote', wrap(async (req, res) => {
-    const stay = parseStay(req.body || {});
+    const stay = parseStay(req.body || {}, await publicCatalog(store));
     const quote = quoteStay(stay, req.body?.couponCode);
     const availableRooms = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
     return res.json({ ...quote, availableRooms, soldOut: availableRooms < stay.roomsCount });
@@ -390,7 +407,7 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     const { guestName, guestEmail, guestPhone } = req.body || {};
     if (!guestName?.trim()) return res.status(400).json({ error: 'Guest name is required' });
     if (!EMAIL_RE.test(guestEmail || '')) return res.status(400).json({ error: 'Enter a valid email address' });
-    const stay = parseStay(req.body || {});
+    const stay = parseStay(req.body || {}, await publicCatalog(store));
     const available = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
     if (available >= stay.roomsCount) {
       return res.status(409).json({ error: 'Rooms are available for these dates — you can book now.' });
@@ -586,7 +603,9 @@ ${record.details}`,
     const byStatus = {};
     for (const b of bookings) byStatus[b.status] = (byStatus[b.status] || 0) + 1;
     const canSeeUsers = ['admin', 'manager'].includes(staff.role);
-    const liveHotels = staff.hotelSlugs ? hotels.filter((h) => staff.hotelSlugs.includes(h.slug)) : hotels;
+    const catalog = await publicCatalog(store);
+    const liveHotels = staff.hotelSlugs
+      ? catalog.hotels.filter((h) => staff.hotelSlugs.includes(h.slug)) : catalog.hotels;
     const liveSlugs = new Set(liveHotels.map((h) => h.slug));
     return res.json({
       staff,
@@ -605,8 +624,8 @@ ${record.details}`,
         refundsPendingUsd: sum(bookings.filter((b) => b.refundStatus === 'pending'), 'refundUsd'),
         users: canSeeUsers ? (await store.find('users')).length : null,
         liveHotels: liveHotels.length,
-        liveRooms: rooms.filter((r) => liveSlugs.has(r.hotelSlug)).length,
-        cities: cities.length,
+        liveRooms: catalog.rooms.filter((r) => liveSlugs.has(r.hotelSlug)).length,
+        cities: catalog.cities.length,
         openRequests: staff.hotelSlugs ? null
           : (await store.find('requests', (r) => r.status === 'new')).length,
         waitingWaitlist: scoped(staff, await store.find('waitlist', (x) => x.status === 'waiting')).length,
@@ -629,6 +648,78 @@ ${record.details}`,
     }
     rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     return res.json(rows.slice(0, 500).map(publicBooking));
+  }));
+
+  // ---------- Hotel / room / city management ----------
+  const catalogEditors = requireStaff(store, ['admin', 'manager', 'hotel-manager']);
+  const numOrUndef = (v, min, max) => {
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      throw Object.assign(new Error(`Value must be between ${min} and ${max}`), { status: 400 });
+    }
+    return n;
+  };
+
+  app.get('/api/admin/catalog', catalogEditors, wrap(async (req, res) => {
+    const catalog = await adminCatalog(store);
+    if (!req.staff.hotelSlugs) return res.json(catalog);
+    const mine = new Set(req.staff.hotelSlugs);
+    return res.json({
+      cities: catalog.cities,
+      hotels: catalog.hotels.filter((h) => mine.has(h.slug)),
+      rooms: catalog.rooms.filter((r) => mine.has(r.hotelSlug)),
+    });
+  }));
+
+  app.patch('/api/admin/catalog/cities/:slug', requireStaff(store, ['admin', 'manager']),
+    wrap(async (req, res) => {
+      if (!cityBySlug(req.params.slug)) return res.status(404).json({ error: 'City not found' });
+      const patch = {};
+      if (req.body?.live !== undefined) patch.live = Boolean(req.body.live);
+      if (req.body?.taglineEn !== undefined) patch.taglineEn = String(req.body.taglineEn).trim();
+      if (req.body?.taglineBn !== undefined) patch.taglineBn = String(req.body.taglineBn).trim();
+      await upsertOverride(store, `city:${req.params.slug}`, patch);
+      const catalog = await adminCatalog(store);
+      return res.json({ city: catalog.cities.find((c) => c.slug === req.params.slug) });
+    }));
+
+  app.patch('/api/admin/catalog/hotels/:slug', catalogEditors, wrap(async (req, res) => {
+    const hotel = hotelBySlug(req.params.slug);
+    if (!hotel) return res.status(404).json({ error: 'Hotel not found' });
+    if (!inScope(req.staff, hotel.slug)) {
+      return res.status(403).json({ error: 'You can only manage your own hotel.' });
+    }
+    const patch = {};
+    if (req.body?.live !== undefined) patch.live = Boolean(req.body.live);
+    if (req.body?.discountPct !== undefined) {
+      patch.discountPct = req.body.discountPct === null ? null : numOrUndef(req.body.discountPct, 0, 90);
+    }
+    await upsertOverride(store, `hotel:${hotel.slug}`, patch);
+    const catalog = await adminCatalog(store);
+    return res.json({ hotel: catalog.hotels.find((h) => h.slug === hotel.slug) });
+  }));
+
+  app.patch('/api/admin/catalog/rooms/:id', catalogEditors, wrap(async (req, res) => {
+    const room = rooms.find((r) => r.id === req.params.id);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (!inScope(req.staff, room.hotelSlug)) {
+      return res.status(403).json({ error: 'You can only manage rooms of your own hotel.' });
+    }
+    const patch = {};
+    if (req.body?.live !== undefined) patch.live = Boolean(req.body.live);
+    if (req.body?.priceUsd !== undefined) {
+      patch.priceUsd = req.body.priceUsd === null ? null : numOrUndef(req.body.priceUsd, 1, 100000);
+    }
+    if (req.body?.discountPct !== undefined) {
+      patch.discountPct = req.body.discountPct === null ? null : numOrUndef(req.body.discountPct, 0, 90);
+    }
+    if (req.body?.availableRooms !== undefined) {
+      patch.availableRooms = Math.round(numOrUndef(req.body.availableRooms, 0, 500));
+    }
+    await upsertOverride(store, `room:${room.id}`, patch);
+    const catalog = await adminCatalog(store);
+    return res.json({ room: catalog.rooms.find((r) => r.id === room.id) });
   }));
 
   // __FEATURE_ROUTES__

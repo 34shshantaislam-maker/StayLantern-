@@ -29,10 +29,16 @@ export function bookingId(today = new Date()) {
 }
 export const requestId = (kind) => `SL-${kind === 'corporate' ? 'CORP' : 'WED'}-${bookingId().slice(12)}`;
 
-export function parseStay(body = {}) {
-  const hotel = hotelBySlug(body.hotelSlug || '');
+export function parseStay(body = {}, catalog = null) {
+  const hotel = catalog
+    ? catalog.hotels.find((h) => h.slug === body.hotelSlug)
+    : hotelBySlug(body.hotelSlug || '');
   if (!hotel) throw fail('Hotel not found', 404);
-  const room = roomsForHotel(hotel.slug).find((r) => r.type === body.roomType) || roomsForHotel(hotel.slug)[0];
+  const hotelRooms = catalog
+    ? catalog.rooms.filter((r) => r.hotelSlug === hotel.slug)
+    : roomsForHotel(hotel.slug);
+  if (!hotelRooms.length) throw fail('Hotel not found', 404);
+  const room = hotelRooms.find((r) => r.type === body.roomType) || hotelRooms[0];
   const checkin = body.checkin; const checkout = body.checkout;
   if (!parseDay(checkin) || !parseDay(checkout)) throw fail('Choose valid check-in and check-out dates');
   const nights = nightsBetween(checkin, checkout);
@@ -111,7 +117,8 @@ export async function availabilityFor(store, room, checkin, checkout) {
 }
 
 export async function createBookingRecord(store, input, user = null) {
-  const stay = parseStay(input);
+  const { publicCatalog } = await import('./catalog.js');
+  const stay = parseStay(input, await publicCatalog(store));
   const quote = quoteStay(stay, input.couponCode);
   const available = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
   if (available < stay.roomsCount) {

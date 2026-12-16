@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { Header, Footer } from './components.jsx';
 import { HomePage } from './pages/home.jsx';
@@ -9,7 +9,9 @@ import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
 import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
 import { WishlistPage, ComparePage } from './pages/saved.jsx';
 import { ProtectedRoute } from './auth.jsx';
-import { AdminDashboardPage } from './pages/admin.jsx';
+import { api } from './api.js';
+import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
+import { AdminDashboardPage, AdminCatalogPage } from './pages/admin.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
   OffersPage, CorporatePage, WeddingPage, NotFoundPage,
@@ -22,12 +24,24 @@ function ScrollTop() {
 }
 
 export default function App() {
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    api('/api/catalog').then((catalog) => {
+      if (cancelled || !catalog?.hotels) return;
+      seedCities.splice(0, seedCities.length, ...catalog.cities);
+      seedHotels.splice(0, seedHotels.length, ...catalog.hotels);
+      seedRooms.splice(0, seedRooms.length, ...catalog.rooms);
+      setCatalogVersion((v) => v + 1);
+    }).catch(() => { /* no API connected: seed catalog stays, honestly */ });
+    return () => { cancelled = true; };
+  }, []);
   return (
     <>
       <ScrollTop />
       <Header />
       <main>
-        <Routes>
+        <Routes key={catalogVersion}>
           <Route path="/" element={<HomePage />} />
           <Route path="/hotels" element={<HotelsPage />} />
           <Route path="/cities" element={<CitiesPage />} />
@@ -39,6 +53,7 @@ export default function App() {
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/payment/:bookingId" element={<PaymentPage />} />
           <Route path="/admin" element={<AdminDashboardPage />} />
+          <Route path="/admin/catalog" element={<AdminCatalogPage />} />
           <Route path="/admin/payments" element={<AdminPaymentsPage />} />
           <Route path="/my-bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />
           <Route path="/lookup" element={<LookupPage />} />
