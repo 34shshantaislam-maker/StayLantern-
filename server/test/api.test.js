@@ -1,0 +1,377 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.JWT_SECRET = 'test-secret';
+delete process.env.GOOGLE_CLIENT_ID;
+delete process.env.FACEBOOK_APP_ID;
+delete process.env.SMTP_HOST;
+
+const { createApp } = await import('../src/app.js');
+const { memoryStore } = await import('../src/store.js');
+const { renderEmail } = await import('../src/email.js');
+const { hotels, roomsForHotel } = await import('../../shared/seed.js');
+
+const store = memoryStore();
+const server = createApp(store).listen(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+
+const day = (offset) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
+async function req(path, { method = 'GET', body, token, admin } = {}) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(admin ? { 'x-admin-token': admin } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+}
+const dhaka = hotels.find((h) => h.citySlug === 'dhaka');
+const dubai = hotels.find((h) => h.citySlug === 'dubai');
+let token; let userEmail = 'guest@example.com';
+
+before(async () => {
+  const r = await req('/api/auth/signup', {
+    method: 'POST',
+    body: { name: 'Test Guest', email: userEmail, phone: '01568244774', password: 'password123' },
+  });
+  assert.equal(r.status, 201);
+  token = r.data.token;
+});
+
+test('health reports catalog counts', async () => {
+  const r = await req('/api/health');
+  assert.equal(r.data.counts.cities, 25);
+  assert.equal(r.data.counts.hotels, 62);
+  assert.equal(r.data.counts.rooms, 248);
+});
+
+test('auth: profile, duplicate signup, wrong password, protected route', async () => {
+  const me = await req('/api/auth/me', { token });
+  assert.equal(me.data.user.email, userEmail);
+  const patch = await req('/api/auth/me', { method: 'PATCH', token, body: { name: 'Test Guest Jr' } });
+  assert.equal(patch.data.user.name, 'Test Guest Jr');
+  const dup = await req('/api/auth/signup', {
+    method: 'POST', body: { name: 'X', email: userEmail, password: 'password123' },
+  });
+  assert.equal(dup.status, 409);
+  const wrong = await req('/api/auth/login', {
+    method: 'POST', body: { email: userEmail, password: 'wrong-password' },
+  });
+  assert.equal(wrong.status, 401);
+  const noAuth = await req('/api/my/bookings');
+  assert.equal(noAuth.status, 401);
+});
+
+test('social login is honestly pending without app IDs', async () => {
+  const cfg = await req('/api/auth/config');
+  assert.equal(cfg.data.google, false);
+  assert.equal(cfg.data.facebook, false);
+  const g = await req('/api/auth/google', { method: 'POST', body: { idToken: 'x' } });
+  assert.equal(g.status, 503);
+});
+
+test('quote math: nights, tax included, 20/80 split, coupon', async () => {
+  const room = roomsForHotel(dhaka.slug)[0];
+  const r = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: {
+      hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(30), checkout: day(33),
+      guests: 2, roomsCount: 2, couponCode: 'FAMILY10',
+    },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.nights, 3);
+  assert.equal(r.data.subtotalUsd, room.priceUsd * 3 * 2);
+  assert.equal(r.data.discountUsd, Math.round(r.data.subtotalUsd * 0.1 * 100) / 100);
+  assert.equal(r.data.totalUsd, r.data.subtotalUsd - r.data.discountUsd);
+  assert.ok(r.data.taxIncludedUsd > 0);
+  assert.equal(r.data.advanceUsd, Math.round(r.data.totalUsd * 0.2 * 100) / 100);
+  assert.equal(Math.round((r.data.advanceUsd + r.data.dueAtCheckinUsd) * 100) / 100, r.data.totalUsd);
+  assert.equal(r.data.soldOut, false);
+});
+
+test('coupon rules enforced server-side', async () => {
+  const bad = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(30), checkout: day(32), couponCode: 'NOPE' },
+  });
+  assert.equal(bad.status, 400);
+  const wrongCity = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dubai.slug, roomType: 'deluxe', checkin: day(30), checkout: day(32), couponCode: 'BANGLA25' },
+  });
+  assert.equal(wrongCity.status, 400);
+  const tooShort = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(30), checkout: day(31), couponCode: 'FAMILY10' },
+  });
+  assert.equal(tooShort.status, 400);
+});
+
+test('booking validation: past dates and too many guests', async () => {
+  const past = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(-1), checkout: day(2) },
+  });
+  assert.equal(past.status, 400);
+  const crowded = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(30), checkout: day(32), guests: 9, roomsCount: 1 },
+  });
+  assert.equal(crowded.status, 400);
+});
+
+async function makeBooking({ hotel = dhaka, roomType = 'deluxe', inDays = 30, nights = 2, roomsCount = 1, email = userEmail, auth = token } = {}) {
+  const r = await req('/api/bookings', {
+    method: 'POST', token: auth,
+    body: {
+      hotelSlug: hotel.slug, roomType, checkin: day(inDays), checkout: day(inDays + nights),
+      guests: 2, roomsCount, guestName: 'Test Guest', guestEmail: email, guestPhone: '01568244774',
+    },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  return r.data.booking;
+}
+
+test('guest booking + lookup by ID and email', async () => {
+  const booking = await makeBooking({ email: 'walkin@example.com', auth: undefined });
+  assert.match(booking.id, /^SL-\d{8}-[A-Z2-9]{6}$/);
+  assert.equal(booking.status, 'pending_payment');
+  assert.equal(booking.paymentStatus, 'unpaid');
+  const wrong = await req('/api/bookings/lookup', {
+    method: 'POST', body: { bookingId: booking.id, email: 'other@example.com' },
+  });
+  assert.equal(wrong.status, 404);
+  const right = await req('/api/bookings/lookup', {
+    method: 'POST', body: { bookingId: booking.id, email: 'walkin@example.com' },
+  });
+  assert.equal(right.data.booking.id, booking.id);
+});
+
+test('payment submits as pending, never auto-paid; duplicate txn rejected', async () => {
+  const booking = await makeBooking();
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token,
+    body: { email: userEmail, method: 'bkash', txnId: '9HX7K2LMNP', payerRef: '01568244774' },
+  });
+  assert.equal(pay.status, 201);
+  assert.equal(pay.data.payment.status, 'pending_verification');
+  assert.equal(pay.data.booking.status, 'pending_payment');
+  assert.equal(pay.data.booking.paymentStatus, 'pending_verification');
+  const dup = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'card', txnId: '9HX7K2LMNP' },
+  });
+  assert.equal(dup.status, 409);
+  // Review blocked before verification
+  const review = await req('/api/reviews', {
+    method: 'POST', token,
+    body: { bookingId: booking.id, email: userEmail, rating: 9, text: 'Lovely stay, great breakfast.' },
+  });
+  assert.equal(review.status, 403);
+  return booking;
+});
+
+test('admin verify confirms booking; review then publishes once', async () => {
+  const booking = await makeBooking({ inDays: 40 });
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'card', txnId: 'CARD-TXN-1', payerRef: '4242' },
+  });
+  const noAdmin = await req(`/api/admin/payments/${pay.data.payment.id}/verify`, { method: 'POST', body: {} });
+  assert.equal(noAdmin.status, 403);
+  const verified = await req(`/api/admin/payments/${pay.data.payment.id}/verify`, {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  assert.equal(verified.data.booking.status, 'confirmed');
+  assert.equal(verified.data.booking.paymentStatus, 'verified');
+  const review = await req('/api/reviews', {
+    method: 'POST', token,
+    body: { bookingId: booking.id, email: userEmail, rating: 9.5, text: 'Beautiful room and honest price.' },
+  });
+  assert.equal(review.status, 201);
+  assert.equal(review.data.review.verified, true);
+  const again = await req('/api/reviews', {
+    method: 'POST', token,
+    body: { bookingId: booking.id, email: userEmail, rating: 9, text: 'Second review attempt here.' },
+  });
+  assert.equal(again.status, 409);
+  const hotel = await req(`/api/hotels/${dhaka.slug}`);
+  assert.ok(hotel.data.reviews.some((r) => r.text.includes('honest price')));
+});
+
+test('admin reject returns booking to payable state', async () => {
+  const booking = await makeBooking({ inDays: 50 });
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'bkash', txnId: 'BADTXN123' },
+  });
+  const rejected = await req(`/api/admin/payments/${pay.data.payment.id}/reject`, {
+    method: 'POST', admin: 'test-admin-token', body: { reason: 'Amount mismatch' },
+  });
+  assert.equal(rejected.data.payment.status, 'rejected');
+  const lookup = await req('/api/bookings/lookup', {
+    method: 'POST', body: { bookingId: booking.id, email: userEmail },
+  });
+  assert.equal(lookup.data.booking.paymentStatus, 'rejected');
+  assert.equal(lookup.data.booking.status, 'pending_payment');
+});
+
+test('cancel 7+ days ahead refunds 80% of verified advance and restores rooms', async () => {
+  const before = await req(`/api/availability?hotel=${dhaka.slug}&roomType=suite&checkin=${day(60)}&checkout=${day(62)}`);
+  const suiteBefore = before.data.rooms.find((r) => r.roomType === 'suite').availableRooms;
+  const booking = await makeBooking({ roomType: 'suite', inDays: 60 });
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'card', txnId: 'CARD-TXN-2' },
+  });
+  await req(`/api/admin/payments/${pay.data.payment.id}/verify`, {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  const cancelled = await req(`/api/bookings/${booking.id}/cancel`, {
+    method: 'POST', token, body: { email: userEmail },
+  });
+  assert.equal(cancelled.data.booking.status, 'cancelled');
+  assert.equal(cancelled.data.booking.refundUsd,
+    Math.round(booking.advanceUsd * 0.8 * 100) / 100);
+  assert.equal(cancelled.data.booking.refundStatus, 'pending');
+  const afterAvail = await req(`/api/availability?hotel=${dhaka.slug}&roomType=suite&checkin=${day(60)}&checkout=${day(62)}`);
+  assert.equal(afterAvail.data.rooms.find((r) => r.roomType === 'suite').availableRooms, suiteBefore);
+});
+
+test('cancel inside 7 days refunds nothing', async () => {
+  const booking = await makeBooking({ inDays: 3 });
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'bkash', txnId: 'LATECANCEL1' },
+  });
+  await req(`/api/admin/payments/${pay.data.payment.id}/verify`, {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  const cancelled = await req(`/api/bookings/${booking.id}/cancel`, {
+    method: 'POST', token, body: { email: userEmail },
+  });
+  assert.equal(cancelled.data.booking.refundUsd, 0);
+  assert.equal(cancelled.data.booking.refundStatus, 'none');
+});
+
+test('sold out, waitlist FIFO promotion on cancellation', async () => {
+  const avail = await req(`/api/availability?hotel=${dubai.slug}&roomType=presidential&checkin=${day(70)}&checkout=${day(72)}`);
+  const total = avail.data.rooms.find((r) => r.roomType === 'presidential').availableRooms;
+  assert.ok(total >= 1);
+  const blocker = await makeBooking({ hotel: dubai, roomType: 'presidential', inDays: 70, roomsCount: total });
+  const soldOut = await req('/api/bookings', {
+    method: 'POST',
+    body: {
+      hotelSlug: dubai.slug, roomType: 'presidential', checkin: day(70), checkout: day(72),
+      guests: 2, roomsCount: 1, guestName: 'Late Guest', guestEmail: 'late@example.com', guestPhone: '01',
+    },
+  });
+  assert.equal(soldOut.status, 409);
+  const wait = await req('/api/waitlist', {
+    method: 'POST', token,
+    body: {
+      hotelSlug: dubai.slug, roomType: 'presidential', checkin: day(70), checkout: day(72),
+      guests: 2, roomsCount: 1, guestName: 'Test Guest', guestEmail: userEmail, guestPhone: '01568244774',
+    },
+  });
+  assert.equal(wait.status, 201);
+  assert.equal(wait.data.position, 1);
+  const cancelled = await req(`/api/bookings/${blocker.id}/cancel`, {
+    method: 'POST', token, body: { email: userEmail },
+  });
+  assert.equal(cancelled.data.promotedWaitlistBookings.length, 1);
+  const mine = await req('/api/my/waitlist', { token });
+  const entry = mine.data.find((w) => w.id === wait.data.waitlist.id);
+  assert.equal(entry.status, 'promoted');
+  assert.equal(entry.promotedBookingId, cancelled.data.promotedWaitlistBookings[0]);
+});
+
+test('wishlist syncs to account and filters unknown hotels', async () => {
+  const put = await req('/api/my/wishlist', {
+    method: 'PUT', token, body: { hotelSlugs: [dhaka.slug, dubai.slug, 'not-a-hotel', dhaka.slug] },
+  });
+  assert.deepEqual(put.data.hotelSlugs, [dhaka.slug, dubai.slug]);
+  const get = await req('/api/my/wishlist', { token });
+  assert.deepEqual(get.data.hotelSlugs, [dhaka.slug, dubai.slug]);
+});
+
+test('email templates render EN and BN; queue is honest without SMTP', async () => {
+  const en = renderEmail('booking_created', 'en', {
+    name: 'A', bookingId: 'SL-1', hotelName: 'H', checkin: day(5), checkout: day(7),
+    nights: 2, totalUsd: 200, advanceUsd: 40, dueUsd: 160,
+  });
+  assert.match(en.subject, /SL-1/);
+  const bn = renderEmail('payment_verified', 'bn', {
+    name: 'A', bookingId: 'SL-1', hotelName: 'H', checkin: day(5), checkout: day(7), dueUsd: 160,
+  });
+  assert.match(bn.subject, /বুকিং নিশ্চিত/);
+  const queue = await req('/api/admin/emails', { admin: 'test-admin-token' });
+  assert.equal(queue.data.smtpConfigured, false);
+  assert.ok(queue.data.emails.length > 0);
+  assert.ok(queue.data.emails.every((e) => e.status === 'queued'));
+  assert.ok(queue.data.emails.some((e) => e.template === 'payment_verified' && e.subject));
+});
+
+test('reminder job queues once per confirmed near check-in', async () => {
+  const booking = await makeBooking({ inDays: 2, roomType: 'premium' });
+  const pay = await req(`/api/bookings/${booking.id}/payments`, {
+    method: 'POST', token, body: { email: userEmail, method: 'card', txnId: 'REMIND-TXN-1' },
+  });
+  await req(`/api/admin/payments/${pay.data.payment.id}/verify`, {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  const first = await req('/api/admin/emails/run-reminders', {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  assert.ok(first.data.queued >= 1);
+  const second = await req('/api/admin/emails/run-reminders', {
+    method: 'POST', admin: 'test-admin-token', body: {},
+  });
+  assert.equal(second.data.queued, 0);
+});
+
+test('corporate and wedding requests get reference IDs and queued email', async () => {
+  const corp = await req('/api/requests', {
+    method: 'POST',
+    body: {
+      kind: 'corporate', name: 'HR Manager', email: 'hr@company.example', phone: '01568244774',
+      company: 'Acme Ltd', citySlug: 'dhaka', date: day(45), guests: 80, roomsCount: 40,
+      budgetUsd: 12000, details: 'Annual retreat',
+    },
+  });
+  assert.equal(corp.status, 201);
+  assert.match(corp.data.request.id, /^SL-CORP-/);
+  const wed = await req('/api/requests', {
+    method: 'POST', token,
+    body: {
+      kind: 'wedding', name: 'Bride', email: 'bride@example.com', phone: '01568244774',
+      eventType: 'Wedding', citySlug: 'coxs-bazar', date: day(90), guests: 300, roomsCount: 60,
+      details: 'Beach ballroom',
+    },
+  });
+  assert.match(wed.data.request.id, /^SL-WED-/);
+  const list = await req('/api/admin/requests', { admin: 'test-admin-token' });
+  assert.ok(list.data.length >= 2);
+  const patch = await req(`/api/admin/requests/${corp.data.request.id}`, {
+    method: 'PATCH', admin: 'test-admin-token', body: { status: 'quoted' },
+  });
+  assert.equal(patch.data.request.status, 'quoted');
+  const queue = await req('/api/admin/emails', { admin: 'test-admin-token' });
+  assert.ok(queue.data.emails.some((e) => e.template === 'corporate'));
+  assert.ok(queue.data.emails.some((e) => e.template === 'wedding'));
+});
+
+test('my bookings lists account bookings; password change works', async () => {
+  const mine = await req('/api/my/bookings', { token });
+  assert.ok(mine.data.length >= 5);
+  assert.ok(mine.data.every((b) => b.hotelName && b.id.startsWith('SL-')));
+  const change = await req('/api/auth/change-password', {
+    method: 'POST', token, body: { currentPassword: 'password123', newPassword: 'newpassword456' },
+  });
+  assert.equal(change.status, 200);
+  const login = await req('/api/auth/login', {
+    method: 'POST', body: { email: userEmail, password: 'newpassword456' },
+  });
+  assert.equal(login.status, 200);
+});

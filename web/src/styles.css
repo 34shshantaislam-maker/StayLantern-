@@ -249,3 +249,17 @@ main { min-height: 60vh; }
   .brand-text small { display: none; }
   .banner { padding: 22px; }
 }
+
+/* Account + booking screens */
+.auth-wrap { max-width: 560px; margin: 0 auto; }
+.auth-panel { padding: 30px; }
+.form-note { color: var(--muted); font-size: 13.5px; }
+.or-row { display: flex; align-items: center; gap: 14px; margin: 22px 0 16px; color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.or-row::before, .or-row::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.social-btns { display: grid; gap: 10px; }
+.social-btns .btn { width: 100%; }
+.social-g { color: #b3372f; font-size: 18px; }
+.social-f { color: #1a4fa0; font-size: 18px; }
+.stack-btns { display: grid; gap: 10px; margin-top: 18px; }
+.btn[disabled] { opacity: .6; cursor: wait; transform: none; }
+@media (max-width: 600px) { .auth-panel { padding: 22px 18px; } }

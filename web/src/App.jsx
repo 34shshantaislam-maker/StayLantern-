@@ -4,6 +4,8 @@ import { Header, Footer } from './components.jsx';
 import { HomePage } from './pages/home.jsx';
 import { HotelsPage, CitiesPage, CityPage } from './pages/listing.jsx';
 import { HotelPage, BookPage } from './pages/hotel.jsx';
+import { LoginPage, SignupPage, ProfilePage } from './pages/account.jsx';
+import { ProtectedRoute } from './auth.jsx';
 import {
   AboutPage, ContactPage, FaqPage, TermsPage, PrivacyPage, RefundPage,
   OffersPage, CorporatePage, WeddingPage, NotFoundPage,
@@ -28,6 +30,9 @@ export default function App() {
           <Route path="/city/:slug" element={<CityPage />} />
           <Route path="/hotel/:slug" element={<HotelPage />} />
           <Route path="/book/:slug" element={<BookPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/offers" element={<OffersPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />

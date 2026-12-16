@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useApp, CONTACT } from './context.jsx';
+import { useAuth } from './auth.jsx';
 
 export function LanternLogo({ size = 40 }) {
   return (
@@ -32,6 +33,7 @@ export function LanternLogo({ size = 40 }) {
 
 export function Header() {
   const { t, lang, setLang, currency, setCurrency } = useApp();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const links = [
     ['/', t('home')], ['/hotels', t('hotels')], ['/cities', t('cities')],
@@ -56,6 +58,17 @@ export function Header() {
             <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
               className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
           ))}
+          {user ? (
+            <>
+              <NavLink to="/my-bookings" onClick={() => setOpen(false)}
+                className={({ isActive }) => (isActive ? 'active' : '')}>{t('myBookings')}</NavLink>
+              <NavLink to="/profile" onClick={() => setOpen(false)}
+                className={({ isActive }) => (isActive ? 'active' : '')}>{user.name.split(' ')[0]}</NavLink>
+            </>
+          ) : (
+            <NavLink to="/login" onClick={() => setOpen(false)}
+              className={({ isActive }) => (isActive ? 'active' : '')}>{t('login')}</NavLink>
+          )}
           <div className="switchers">
             <div className="seg" role="group" aria-label={t('language')}>
               <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
