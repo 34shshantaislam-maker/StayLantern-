@@ -175,7 +175,7 @@ export function HotelCard({ hotel, city }) {
   return (
     <article className="card hotel-card">
       <Link to={`/hotel/${hotel.slug}`} className="card-photo">
-        <Photo src={imgUrl(`images/hotels/${hotel.slug}.webp`)} alt={hotel.name} label={hotel.name} />
+        <Photo src={imgUrl(hotel.image)} alt={hotel.name} label={hotel.name} />
         {hotel.discountPct ? <span className="deal-badge">-{num(hotel.discountPct)}%</span> : null}
       </Link>
       <div className="card-body">
