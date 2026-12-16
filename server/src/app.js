@@ -489,6 +489,27 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     return res.status(201).json({ review });
   }));
 
+
+  // ---------- Email queue + reminders (admin) ----------
+  app.get('/api/admin/emails', requireAdmin, wrap(async (req, res) => {
+    const rows = (await store.find('emails',
+      (e) => !req.query.status || e.status === req.query.status))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json({
+      smtpConfigured: Boolean(process.env.SMTP_HOST),
+      note: process.env.SMTP_HOST
+        ? 'SMTP configured; queued mail awaits the sender job.'
+        : 'SMTP not configured — emails are queued honestly, not sent.',
+      emails: rows.slice(0, 200),
+    });
+  }));
+
+  app.post('/api/admin/emails/run-reminders', requireAdmin, wrap(async (req, res) => {
+    const { runReminderJob } = await import('./reminders.js');
+    const queued = await runReminderJob(store);
+    return res.json({ queued: queued.length, ids: queued.map((e) => e.id) });
+  }));
+
   // __FEATURE_ROUTES__
 
   // ---------- Contact ----------
