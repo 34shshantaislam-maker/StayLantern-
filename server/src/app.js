@@ -10,6 +10,10 @@ import {
   requireAuth, requireAdmin, socialConfig, verifyGoogleToken, verifyFacebookToken,
 } from './auth.js';
 import { queueEmail } from './email.js';
+import {
+  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess,
+} from './booking.js';
+import { authUser } from './auth.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -182,6 +186,69 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     }
     await store.update('users', user.id, { passwordHash: hashPassword(newPassword) });
     return res.json({ ok: true });
+  }));
+
+
+  // ---------- Booking engine ----------
+  app.get('/api/availability', wrap(async (req, res) => {
+    const hotel = hotelBySlug(req.query.hotel || '');
+    if (!hotel) return res.status(404).json({ error: 'Hotel not found' });
+    const stay = parseStay({
+      hotelSlug: hotel.slug, roomType: req.query.roomType,
+      checkin: req.query.checkin, checkout: req.query.checkout,
+      guests: req.query.guests, roomsCount: req.query.roomsCount,
+    });
+    const roomRows = [];
+    for (const room of roomsForHotel(hotel.slug)) {
+      roomRows.push({
+        roomType: room.type, roomId: room.id, priceUsd: room.priceUsd,
+        availableRooms: await availabilityFor(store, room, stay.checkin, stay.checkout),
+      });
+    }
+    return res.json({
+      hotelSlug: hotel.slug, checkin: stay.checkin, checkout: stay.checkout,
+      nights: stay.nights, rooms: roomRows,
+    });
+  }));
+
+  app.post('/api/bookings/quote', wrap(async (req, res) => {
+    const stay = parseStay(req.body || {});
+    const quote = quoteStay(stay, req.body?.couponCode);
+    const availableRooms = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
+    return res.json({ ...quote, availableRooms, soldOut: availableRooms < stay.roomsCount });
+  }));
+
+  app.post('/api/bookings', wrap(async (req, res) => {
+    const { guestName, guestEmail, guestPhone } = req.body || {};
+    if (!guestName?.trim()) return res.status(400).json({ error: 'Guest name is required' });
+    if (!EMAIL_RE.test(guestEmail || '')) return res.status(400).json({ error: 'Enter a valid email address' });
+    if (!guestPhone?.trim()) return res.status(400).json({ error: 'Phone number is required' });
+    const auth = authUser(req);
+    const booking = await createBookingRecord(store, req.body, auth ? { id: auth.sub } : null);
+    return res.status(201).json({
+      booking: publicBooking(booking),
+      note: 'Room held for 48 hours. Pay the 20% advance to confirm.',
+    });
+  }));
+
+  app.post('/api/bookings/lookup', wrap(async (req, res) => {
+    const id = String(req.body?.bookingId || '').trim().toUpperCase();
+    const booking = await store.findOne('bookings', (b) => b.id === id);
+    if (!booking || !bookingAccess(req, booking, req.body?.email)) {
+      return res.status(404).json({ error: 'Booking not found. Check the booking ID and email.' });
+    }
+    const payments = await store.find('payments', (p) => p.bookingId === booking.id);
+    return res.json({ booking: publicBooking(booking), payments });
+  }));
+
+  app.get('/api/bookings/:id', wrap(async (req, res) => {
+    const booking = await store.findOne('bookings', (b) => b.id === req.params.id.toUpperCase());
+    req.auth = authUser(req);
+    if (!booking || !bookingAccess(req, booking)) {
+      return res.status(404).json({ error: 'Booking not found. Check the booking ID and email.' });
+    }
+    const payments = await store.find('payments', (p) => p.bookingId === booking.id);
+    return res.json({ booking: publicBooking(booking), payments });
   }));
 
   // __FEATURE_ROUTES__

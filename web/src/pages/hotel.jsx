@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   hotelBySlug, cityBySlug, roomsForHotel, reviewsForHotel, hotelsInCity, amenityById, POLICY,
 } from '../../../shared/seed.js';
 import { useApp, CONTACT } from '../context.jsx';
 import { Photo, HotelCard, Stars, RatingBadge, imgUrl } from '../components.jsx';
 import { WeatherBox, MapBox } from './listing.jsx';
+import { api, apiErrorText } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { PriceBreakdown, L } from './booking.jsx';
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -231,7 +234,9 @@ export function HotelPage() {
 export function BookPage() {
   const { slug } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const { t, lang, money, num } = useApp();
+  const { user } = useAuth();
   const hotel = hotelBySlug(slug);
   const today = new Date();
   const [roomType, setRoomType] = useState(params.get('room') || 'deluxe');
@@ -239,15 +244,77 @@ export function BookPage() {
   const [checkout, setCheckout] = useState(params.get('checkout') || iso(new Date(today.getTime() + 9 * 864e5)));
   const [guests, setGuests] = useState(Number(params.get('guests') || 2));
   const [roomCount, setRoomCount] = useState(1);
+  const [coupon, setCoupon] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+  const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState('');
+  const [guest, setGuest] = useState({ name: '', email: '', phone: '', specialRequests: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [waitlistDone, setWaitlistDone] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setGuest((g) => ({
+        ...g,
+        name: g.name || user.name || '',
+        email: g.email || user.email || '',
+        phone: g.phone || user.phone || '',
+      }));
+    }
+  }, [user]);
+
+  const stayBody = useMemo(() => ({
+    hotelSlug: slug, roomType, checkin, checkout, guests, roomsCount: roomCount,
+  }), [slug, roomType, checkin, checkout, guests, roomCount]);
+
+  useEffect(() => {
+    let live = true;
+    setQuote(null); setQuoteError('');
+    api('/api/bookings/quote', { method: 'POST', body: { ...stayBody, couponCode: appliedCoupon } })
+      .then((q) => { if (live) setQuote(q); })
+      .catch((err) => { if (live) setQuoteError(apiErrorText(err, lang)); });
+    return () => { live = false; };
+  }, [stayBody, appliedCoupon, lang]);
 
   if (!hotel) return <NotFound />;
   const city = cityBySlug(hotel.citySlug);
   const hotelRooms = roomsForHotel(slug);
   const room = hotelRooms.find((r) => r.type === roomType) || hotelRooms[0];
   const nights = Math.max(1, Math.round((new Date(checkout) - new Date(checkin)) / 864e5) || 1);
-  const total = room.priceUsd * nights * roomCount;
-  const advance = total * POLICY.advancePct / 100;
-  const due = total - advance;
+  const fallbackQuote = {
+    pricePerNightUsd: room.priceUsd, nights, roomsCount: roomCount,
+    subtotalUsd: room.priceUsd * nights * roomCount, discountUsd: 0,
+    taxIncludedUsd: Math.round(room.priceUsd * nights * roomCount * 10 / 110),
+    totalUsd: room.priceUsd * nights * roomCount,
+    advanceUsd: room.priceUsd * nights * roomCount * POLICY.advancePct / 100,
+    dueAtCheckinUsd: room.priceUsd * nights * roomCount * POLICY.dueAtCheckinPct / 100,
+  };
+  const shown = quote || fallbackQuote;
+  const soldOut = quote?.soldOut;
+  const setG = (k) => (e) => setGuest({ ...guest, [k]: e.target.value });
+
+  const guestPayload = () => ({
+    ...stayBody, couponCode: appliedCoupon,
+    guestName: guest.name, guestEmail: guest.email, guestPhone: guest.phone,
+    specialRequests: guest.specialRequests, lang,
+  });
+
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      const data = await api('/api/bookings', { method: 'POST', body: guestPayload() });
+      navigate(`/payment/${data.booking.id}?email=${encodeURIComponent(guest.email)}`);
+    } catch (err) { setError(apiErrorText(err, lang)); } finally { setBusy(false); }
+  };
+
+  const joinWaitlist = async (e) => {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      await api('/api/waitlist', { method: 'POST', body: guestPayload() });
+      setWaitlistDone(true);
+    } catch (err) { setError(apiErrorText(err, lang)); } finally { setBusy(false); }
+  };
 
   return (
     <>
@@ -266,88 +333,133 @@ export function BookPage() {
       <section className="section">
         <div className="wrap detail-grid">
           <div>
-            <div className="panel">
-              <h2>{lang === 'bn' ? room.nameBn : room.nameEn}</h2>
-              <form className="form" onSubmit={(e) => e.preventDefault()}>
-                <div className="field">
-                  <label htmlFor="b-room">{t('roomTypes')}</label>
-                  <select id="b-room" value={roomType} onChange={(e) => setRoomType(e.target.value)}>
-                    {hotelRooms.map((r) => (
-                      <option key={r.type} value={r.type}>
-                        {lang === 'bn' ? r.nameBn : r.nameEn} — {money(r.priceUsd)} / {t('night')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-2">
+            <form onSubmit={soldOut ? joinWaitlist : submit}>
+              <div className="panel">
+                <h2>{lang === 'bn' ? room.nameBn : room.nameEn}</h2>
+                <div className="form">
                   <div className="field">
-                    <label htmlFor="b-in">{t('checkin')}</label>
-                    <input id="b-in" type="date" value={checkin} min={iso(today)} onChange={(e) => setCheckin(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="b-out">{t('checkout')}</label>
-                    <input id="b-out" type="date" value={checkout} min={checkin} onChange={(e) => setCheckout(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="b-guests">{t('guests')}</label>
-                    <select id="b-guests" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>
-                      {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{num(n)}</option>)}
+                    <label htmlFor="b-room">{t('roomTypes')}</label>
+                    <select id="b-room" value={roomType} onChange={(e) => setRoomType(e.target.value)}>
+                      {hotelRooms.map((r) => (
+                        <option key={r.type} value={r.type}>
+                          {lang === 'bn' ? r.nameBn : r.nameEn} — {money(r.priceUsd)} / {t('night')}
+                        </option>
+                      ))}
                     </select>
                   </div>
-                  <div className="field">
-                    <label htmlFor="b-rooms">{t('rooms')}</label>
-                    <select id="b-rooms" value={roomCount} onChange={(e) => setRoomCount(Number(e.target.value))}>
-                      {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{num(n)}</option>)}
-                    </select>
+                  <div className="grid grid-2">
+                    <div className="field">
+                      <label htmlFor="b-in">{t('checkin')}</label>
+                      <input id="b-in" type="date" value={checkin} min={iso(today)} onChange={(e) => setCheckin(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="b-out">{t('checkout')}</label>
+                      <input id="b-out" type="date" value={checkout} min={checkin} onChange={(e) => setCheckout(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="b-guests">{t('guests')}</label>
+                      <select id="b-guests" value={guests} onChange={(e) => setGuests(Number(e.target.value))}>
+                        {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) => <option key={n} value={n}>{num(n)}</option>)}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="b-rooms">{t('rooms')}</label>
+                      <select id="b-rooms" value={roomCount} onChange={(e) => setRoomCount(Number(e.target.value))}>
+                        {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{num(n)}</option>)}
+                      </select>
+                    </div>
                   </div>
                 </div>
-              </form>
-              <p className="card-tags" style={{ marginTop: 14 }}>
-                <span>☕ {t('breakfastIncluded')}</span>
-                <span>👥 {num(room.maxGuests)} {t('maxGuests')}</span>
-                <span className="avail">{num(room.availableRooms)} {t('available')}</span>
-              </p>
-            </div>
+                <p className="card-tags" style={{ marginTop: 14 }}>
+                  <span>☕ {t('breakfastIncluded')}</span>
+                  <span>👥 {num(room.maxGuests)} {t('maxGuests')}</span>
+                  {quote ? (
+                    <span className={`avail ${quote.availableRooms <= 2 ? 'low' : ''}`}>
+                      {quote.availableRooms > 0 ? `${num(quote.availableRooms)} ${t('available')}` : t('soldOut')}
+                    </span>
+                  ) : <span>{t('checking')}</span>}
+                </p>
+                {soldOut ? <div className="notice warn">{t('soldOutWaitlist')}</div> : null}
+                {quoteError ? <div className="notice warn">{quoteError}</div> : null}
+              </div>
 
-            <div className="panel">
-              <h2>{t('policies')}</h2>
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                <li>{t('paymentPolicy')}</li>
-                <li>{t('cancelPolicy')}</li>
-                <li>{t('checkinTime')} · {t('checkoutTime')}</li>
-              </ul>
-            </div>
+              <div className="panel">
+                <h2>{t('guestDetails')}</h2>
+                {!user ? (
+                  <p className="form-note">
+                    {t('guestCheckout')} <Link to="/login"><strong>{t('login')}</strong></Link>
+                  </p>
+                ) : null}
+                <div className="form">
+                  <div className="field">
+                    <label htmlFor="b-name">{t('yourName')} *</label>
+                    <input id="b-name" required autoComplete="name" value={guest.name} onChange={setG('name')} />
+                  </div>
+                  <div className="grid grid-2">
+                    <div className="field">
+                      <label htmlFor="b-email">{t('yourEmail')} *</label>
+                      <input id="b-email" type="email" required autoComplete="email" value={guest.email} onChange={setG('email')} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="b-phone">{t('phone')} *</label>
+                      <input id="b-phone" type="tel" required autoComplete="tel" placeholder={CONTACT.phone} value={guest.phone} onChange={setG('phone')} />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="b-special">{t('specialRequests')}</label>
+                    <textarea id="b-special" style={{ minHeight: 70 }} value={guest.specialRequests} onChange={setG('specialRequests')} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="panel">
+                <h2>{t('policies')}</h2>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  <li>{t('paymentPolicy')}</li>
+                  <li>{t('cancelPolicy')}</li>
+                  <li>{t('checkinTime')} · {t('checkoutTime')}</li>
+                </ul>
+              </div>
+
+              {error ? <div className="notice warn" style={{ marginBottom: 16 }}>{error}</div> : null}
+              {waitlistDone ? <div className="notice" style={{ marginBottom: 16 }}>✓ {t('waitlistJoined')}</div> : null}
+              {!waitlistDone ? (
+                <button type="submit" className="btn btn-gold btn-block" disabled={busy || !quote}>
+                  {busy ? t('working') : soldOut ? t('joinWaitlist') : `${t('confirmBooking')} · ${t('advanceDue')} ${money(shown.advanceUsd)}`}
+                </button>
+              ) : (
+                <Link className="btn btn-navy btn-block" to="/hotels">{t('hotels')}</Link>
+              )}
+              <p className="form-note" style={{ marginTop: 12 }}>
+                {L(lang, 'Need help?', 'সাহায্য লাগবে?')} <a href={CONTACT.phoneHref}>{CONTACT.phone}</a>
+                {' · '}<Link to="/lookup">{t('lookupBooking')}</Link>
+              </p>
+            </form>
           </div>
 
           <aside>
             <div className="panel sticky-box">
               <h2>{t('priceBreakdown')}</h2>
-              <table className="breakdown">
-                <tbody>
-                  <tr>
-                    <td>{money(room.priceUsd)} × {num(nights)} {t('nights')} × {num(roomCount)} {t('rooms')}</td>
-                    <td>{money(total)}</td>
-                  </tr>
-                  <tr className="total"><td>{t('total')}</td><td>{money(total)}</td></tr>
-                  <tr><td>{t('advanceDue')}</td><td>{money(advance)}</td></tr>
-                  <tr><td>{t('dueAtCheckin')}</td><td>{money(due)}</td></tr>
-                </tbody>
-              </table>
+              <PriceBreakdown quote={shown} />
               <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>{t('taxesNote')}</p>
-              <div className="notice warn" style={{ marginBottom: 16 }}>{t('bookingInfoBody')}</div>
-              <a className="btn btn-gold btn-block" href={CONTACT.phoneHref}>
-                📞 {t('callUs')}: {CONTACT.phone}
-              </a>
-              <a
-                className="btn btn-navy btn-block"
-                style={{ marginTop: 10 }}
-                href={`mailto:${CONTACT.email}?subject=${encodeURIComponent(`Reservation — ${hotel.name}`)}&body=${encodeURIComponent(`${hotel.name}, ${room.nameEn}, ${checkin} to ${checkout}, ${guests} guests, ${roomCount} room(s). Total ${money(total)}, advance ${money(advance)}.`)}`}
-              >
-                ✉️ {t('emailUs')}
-              </a>
-              <Link className="btn btn-outline btn-block" style={{ marginTop: 10 }} to="/contact">
-                {t('contact')}
-              </Link>
+              <div className="coupon-row">
+                <div className="field coupon-field">
+                  <label htmlFor="b-coupon">{t('coupon')}</label>
+                  <input id="b-coupon" value={coupon} placeholder="EARLY20"
+                    onChange={(e) => setCoupon(e.target.value.toUpperCase())} />
+                </div>
+                <button type="button" className="btn btn-navy btn-sm"
+                  onClick={() => setAppliedCoupon(coupon.trim())}>{t('applyCoupon')}</button>
+              </div>
+              {quote?.discountUsd > 0 ? (
+                <p className="verified" style={{ marginTop: 10 }}>
+                  ✓ {t('couponApplied')}: {quote.couponCode} (−{money(quote.discountUsd)})
+                </p>
+              ) : null}
+              <div className="notice" style={{ marginTop: 16 }}>{t('holdNote')}</div>
+              <p className="form-note" style={{ marginTop: 12 }}>
+                <Link to="/offers">{t('seeOffers')}</Link>
+              </p>
             </div>
           </aside>
         </div>
