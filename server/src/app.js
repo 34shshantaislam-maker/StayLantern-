@@ -11,7 +11,7 @@ import {
 } from './auth.js';
 import { queueEmail } from './email.js';
 import {
-  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData,
+  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData, cancelBooking,
 } from './booking.js';
 import { authUser } from './auth.js';
 
@@ -357,6 +357,83 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
       });
     }
     return res.json({ payment: updated, booking: booking ? publicBooking(booking) : null });
+  }));
+
+
+  // ---------- My bookings, cancellation, waitlist ----------
+  app.get('/api/my/bookings', requireAuth, wrap(async (req, res) => {
+    const mine = (await store.find('bookings',
+      (b) => b.userId === req.auth.sub || b.guestEmail === req.auth.email))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json(mine.map(publicBooking));
+  }));
+
+  app.post('/api/bookings/:id/cancel', wrap(async (req, res) => {
+    const booking = await store.findOne('bookings', (b) => b.id === req.params.id.toUpperCase());
+    req.auth = authUser(req);
+    if (!booking || !bookingAccess(req, booking)) {
+      return res.status(404).json({ error: 'Booking not found. Check the booking ID and email.' });
+    }
+    if (booking.status === 'cancelled') return res.status(409).json({ error: 'Booking is already cancelled' });
+    const { booking: cancelled, promoted } = await cancelBooking(store, booking);
+    return res.json({
+      booking: publicBooking(cancelled),
+      promotedWaitlistBookings: promoted,
+      note: cancelled.refundUsd > 0
+        ? 'Refund of 80% of your advance is pending to the original payment method.'
+        : 'Cancelled. No advance refund applies under the 7-day policy.',
+    });
+  }));
+
+  app.post('/api/waitlist', wrap(async (req, res) => {
+    const { guestName, guestEmail, guestPhone } = req.body || {};
+    if (!guestName?.trim()) return res.status(400).json({ error: 'Guest name is required' });
+    if (!EMAIL_RE.test(guestEmail || '')) return res.status(400).json({ error: 'Enter a valid email address' });
+    const stay = parseStay(req.body || {});
+    const available = await availabilityFor(store, stay.room, stay.checkin, stay.checkout);
+    if (available >= stay.roomsCount) {
+      return res.status(409).json({ error: 'Rooms are available for these dates — you can book now.' });
+    }
+    const existing = await store.findOne('waitlist', (w) => w.status === 'waiting'
+      && w.guestEmail === guestEmail.trim().toLowerCase()
+      && w.hotelSlug === stay.hotel.slug && w.roomType === stay.room.type
+      && w.checkin === stay.checkin && w.checkout === stay.checkout);
+    if (existing) return res.status(200).json({ waitlist: existing, note: 'Already on the waitlist for these dates.' });
+    const auth = authUser(req);
+    const entry = await store.insert('waitlist', {
+      id: newId('wait'), userId: auth?.sub || '',
+      guestName: guestName.trim(), guestEmail: guestEmail.trim().toLowerCase(),
+      guestPhone: (guestPhone || '').trim(),
+      hotelSlug: stay.hotel.slug, roomType: stay.room.type,
+      checkin: stay.checkin, checkout: stay.checkout,
+      guests: stay.guests, roomsCount: stay.roomsCount,
+      lang: req.body?.lang === 'bn' ? 'bn' : 'en',
+      status: 'waiting', promotedBookingId: '', createdAt: nowIso(),
+    });
+    const position = (await store.find('waitlist', (w) => w.status === 'waiting'
+      && w.hotelSlug === stay.hotel.slug && w.roomType === stay.room.type)).length;
+    return res.status(201).json({
+      waitlist: entry, position,
+      note: 'On the waitlist. If a room opens, the earliest guest gets it first and we email you.',
+    });
+  }));
+
+  app.get('/api/my/waitlist', requireAuth, wrap(async (req, res) => {
+    const mine = (await store.find('waitlist',
+      (w) => w.userId === req.auth.sub || w.guestEmail === req.auth.email))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json(mine.map((w) => ({
+      ...w, hotelName: hotelBySlug(w.hotelSlug)?.name || w.hotelSlug,
+    })));
+  }));
+
+  app.post('/api/waitlist/:id/cancel', requireAuth, wrap(async (req, res) => {
+    const entry = await store.findOne('waitlist', (w) => w.id === req.params.id);
+    if (!entry || (entry.userId !== req.auth.sub && entry.guestEmail !== req.auth.email)) {
+      return res.status(404).json({ error: 'Waitlist entry not found' });
+    }
+    const updated = await store.update('waitlist', entry.id, { status: 'cancelled' });
+    return res.json({ waitlist: updated });
   }));
 
   // __FEATURE_ROUTES__
