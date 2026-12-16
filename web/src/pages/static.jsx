@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { offers, cities, hotels, rooms } from '../../../shared/seed.js';
 import { useApp, CONTACT } from '../context.jsx';
 import { Photo, SectionHead, imgUrl } from '../components.jsx';
+import { api, apiErrorText } from '../api.js';
 
 function PageHero({ title, sub, image }) {
   return (
@@ -305,6 +306,129 @@ export function OffersPage() {
   );
 }
 
+
+function SpecialRequestForm({ kind }) {
+  const { t, lang, money } = useApp();
+  const isCorporate = kind === 'corporate';
+  const [form, setForm] = useState({
+    name: '', email: '', phone: '', company: '', eventType: '',
+    citySlug: '', hotelSlug: '', date: '', guests: 50, roomsCount: 20,
+    budgetUsd: '', details: '',
+  });
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const cityHotels = hotels.filter((h) => !form.citySlug || h.citySlug === form.citySlug);
+
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      const data = await api('/api/requests', {
+        method: 'POST',
+        body: {
+          ...form, kind, lang,
+          guests: Number(form.guests), roomsCount: Number(form.roomsCount),
+          budgetUsd: Number(form.budgetUsd) || 0,
+        },
+      });
+      setResult(data.request);
+    } catch (err) { setError(apiErrorText(err, lang)); } finally { setBusy(false); }
+  };
+
+  if (result) {
+    return (
+      <div className="notice">
+        ✓ {L(lang, 'Request received. Your reference ID is', 'অনুরোধ পেয়েছি। আপনার রেফারেন্স আইডি')}{' '}
+        <strong>{result.id}</strong>.{' '}
+        {L(lang, 'We reply by email with a tailored quote, usually within one working day.',
+          'উপযোগী কোটেশনসহ আমরা ইমেইলে উত্তর দেব, সাধারণত এক কর্মদিবসের মধ্যে।')}
+      </div>
+    );
+  }
+  return (
+    <form className="form" onSubmit={submit}>
+      <div className="field">
+        <label htmlFor={`sr-name-${kind}`}>{t('yourName')} *</label>
+        <input id={`sr-name-${kind}`} required autoComplete="name" value={form.name} onChange={set('name')} />
+      </div>
+      <div className="grid grid-2">
+        <div className="field">
+          <label htmlFor={`sr-email-${kind}`}>{t('yourEmail')} *</label>
+          <input id={`sr-email-${kind}`} type="email" required autoComplete="email" value={form.email} onChange={set('email')} />
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-phone-${kind}`}>{t('phone')} *</label>
+          <input id={`sr-phone-${kind}`} type="tel" required autoComplete="tel" placeholder={CONTACT.phone} value={form.phone} onChange={set('phone')} />
+        </div>
+      </div>
+      {isCorporate ? (
+        <div className="field">
+          <label htmlFor="sr-company">{L(lang, 'Company / organisation', 'কোম্পানি / প্রতিষ্ঠান')}</label>
+          <input id="sr-company" value={form.company} onChange={set('company')} />
+        </div>
+      ) : (
+        <div className="field">
+          <label htmlFor="sr-event">{L(lang, 'Event type', 'অনুষ্ঠানের ধরন')}</label>
+          <select id="sr-event" value={form.eventType} onChange={set('eventType')}>
+            <option value="">{L(lang, 'Choose…', 'বেছে নিন…')}</option>
+            {['Wedding', 'Reception', 'Engagement', 'Birthday', 'Anniversary', 'Other'].map((x) => (
+              <option key={x} value={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="grid grid-2">
+        <div className="field">
+          <label htmlFor={`sr-city-${kind}`}>{t('city')}</label>
+          <select id={`sr-city-${kind}`} value={form.citySlug}
+            onChange={(e) => setForm({ ...form, citySlug: e.target.value, hotelSlug: '' })}>
+            <option value="">{t('allCities')}</option>
+            {cities.map((c) => (
+              <option key={c.slug} value={c.slug}>{lang === 'bn' ? c.nameBn : c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-hotel-${kind}`}>{L(lang, 'Preferred hotel (optional)', 'পছন্দের হোটেল (ঐচ্ছিক)')}</label>
+          <select id={`sr-hotel-${kind}`} value={form.hotelSlug} onChange={set('hotelSlug')}>
+            <option value="">{L(lang, 'No preference', 'কোনো পছন্দ নেই')}</option>
+            {cityHotels.map((h) => <option key={h.slug} value={h.slug}>{h.name}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-date-${kind}`}>{L(lang, 'Event / check-in date', 'অনুষ্ঠান / চেক-ইনের তারিখ')}</label>
+          <input id={`sr-date-${kind}`} type="date" value={form.date} onChange={set('date')} />
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-budget-${kind}`}>{L(lang, 'Budget (USD, optional)', 'বাজেট (USD, ঐচ্ছিক)')}</label>
+          <input id={`sr-budget-${kind}`} type="number" min="0" value={form.budgetUsd} onChange={set('budgetUsd')}
+            placeholder={money(5000).replace(/[^0-9]/g, '')} />
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-guests-${kind}`}>{t('guests')}</label>
+          <input id={`sr-guests-${kind}`} type="number" min="1" max="5000" value={form.guests} onChange={set('guests')} />
+        </div>
+        <div className="field">
+          <label htmlFor={`sr-rooms-${kind}`}>{t('rooms')}</label>
+          <input id={`sr-rooms-${kind}`} type="number" min="0" max="1000" value={form.roomsCount} onChange={set('roomsCount')} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`sr-details-${kind}`}>{L(lang, 'Tell us what you need', 'আপনার প্রয়োজন লিখুন')}</label>
+        <textarea id={`sr-details-${kind}`} value={form.details} onChange={set('details')}
+          placeholder={isCorporate
+            ? L(lang, 'Conference rooms, room block, monthly invoicing…', 'কনফারেন্স রুম, রুম ব্লক, মাসিক ইনভয়েস…')
+            : L(lang, 'Ballroom, guest rooms, honeymoon suite…', 'বলরুম, অতিথি রুম, হানিমুন সুইট…')} />
+      </div>
+      {error ? <div className="notice warn">{error}</div> : null}
+      <button type="submit" className="btn btn-gold" disabled={busy}>
+        {busy ? t('working') : L(lang, 'Send request', 'অনুরোধ পাঠান')}
+      </button>
+    </form>
+  );
+}
+
 function SpecialPage({ kind }) {
   const { t, lang } = useApp();
   const isCorporate = kind === 'corporate';
@@ -345,7 +469,7 @@ function SpecialPage({ kind }) {
           <aside>
             <div className="panel">
               <h2>{L(lang, 'Send a request', 'অনুরোধ পাঠান')}</h2>
-              <ContactForm defaultSubject={isCorporate ? 'Corporate / group booking request' : 'Wedding / event request'} />
+              <SpecialRequestForm kind={kind} />
               <p style={{ marginTop: 14, fontSize: 14, color: 'var(--muted)' }}>
                 {t('callUs')}: <a href={CONTACT.phoneHref}>{CONTACT.phone}</a>
               </p>

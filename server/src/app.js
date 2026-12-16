@@ -11,7 +11,7 @@ import {
 } from './auth.js';
 import { queueEmail } from './email.js';
 import {
-  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData, cancelBooking,
+  parseStay, quoteStay, availabilityFor, createBookingRecord, publicBooking, bookingAccess, emailData, cancelBooking, requestId,
 } from './booking.js';
 import { authUser } from './auth.js';
 
@@ -508,6 +508,66 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     const { runReminderJob } = await import('./reminders.js');
     const queued = await runReminderJob(store);
     return res.json({ queued: queued.length, ids: queued.map((e) => e.id) });
+  }));
+
+
+  // ---------- Corporate/group + wedding/event requests ----------
+  app.post('/api/requests', wrap(async (req, res) => {
+    const b = req.body || {};
+    if (!['corporate', 'wedding'].includes(b.kind)) {
+      return res.status(400).json({ error: 'Request type must be corporate or wedding' });
+    }
+    if (!b.name?.trim()) return res.status(400).json({ error: 'Your name is required' });
+    if (!EMAIL_RE.test(b.email || '')) return res.status(400).json({ error: 'Enter a valid email address' });
+    if (!b.phone?.trim()) return res.status(400).json({ error: 'Phone number is required' });
+    if (b.citySlug && !cityBySlug(b.citySlug)) return res.status(400).json({ error: 'Choose a valid city' });
+    if (b.hotelSlug && !hotelBySlug(b.hotelSlug)) return res.status(400).json({ error: 'Choose a valid hotel' });
+    const auth = authUser(req);
+    const record = await store.insert('requests', {
+      id: requestId(b.kind), kind: b.kind, userId: auth?.sub || '',
+      name: b.name.trim(), email: b.email.trim().toLowerCase(), phone: b.phone.trim(),
+      company: (b.company || '').trim(), eventType: (b.eventType || '').trim(),
+      citySlug: b.citySlug || '', hotelSlug: b.hotelSlug || '',
+      date: b.date || '', guests: Number(b.guests) || 0, roomsCount: Number(b.roomsCount) || 0,
+      budgetUsd: Number(b.budgetUsd) || 0, details: (b.details || '').trim(),
+      lang: b.lang === 'bn' ? 'bn' : 'en', status: 'new', createdAt: nowIso(),
+    });
+    await queueEmail(store, {
+      to: record.email, lang: record.lang, template: record.kind, relatedId: record.id,
+      data: { name: record.name, requestId: record.id },
+    });
+    await queueEmail(store, {
+      to: process.env.SUPPORT_EMAIL || '34sh.shantaislam@gmail.com', lang: 'en',
+      template: 'contact', relatedId: record.id,
+      data: {
+        name: record.name, email: record.email,
+        subject: `${record.kind} request ${record.id}`,
+        message: `${record.company || record.eventType} · ${record.citySlug} · ${record.date} · `
+          + `${record.guests} guests · ${record.roomsCount} rooms · budget $${record.budgetUsd}
+${record.details}`,
+      },
+    });
+    return res.status(201).json({
+      request: record,
+      note: 'Request received. We reply by email with a tailored quote, usually within one working day.',
+    });
+  }));
+
+  app.get('/api/admin/requests', requireAdmin, wrap(async (req, res) => {
+    const rows = (await store.find('requests',
+      (r) => !req.query.kind || r.kind === req.query.kind))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return res.json(rows);
+  }));
+
+  app.patch('/api/admin/requests/:id', requireAdmin, wrap(async (req, res) => {
+    const status = req.body?.status;
+    if (!['new', 'quoted', 'confirmed', 'closed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+    const updated = await store.update('requests', req.params.id, { status });
+    if (!updated) return res.status(404).json({ error: 'Request not found' });
+    return res.json({ request: updated });
   }));
 
   // __FEATURE_ROUTES__
