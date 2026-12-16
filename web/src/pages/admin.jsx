@@ -35,9 +35,9 @@ export function AdminShell({ title, sub, children, admin }) {
     ['/admin/catalog', L(lang, 'Hotels & rooms', 'হোটেল ও রুম'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/payments', L(lang, 'Payments', 'পেমেন্ট'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/chat', L(lang, 'Support chat', 'সাপোর্ট চ্যাট'), ['admin', 'manager', 'support']],
-    ['/admin/analytics', L(lang, 'Analytics', 'বিশ্লেষণ'), ['admin', 'manager', 'hotel-manager']],
-    ['/admin/guides', L(lang, 'City guides', 'শহর গাইড'), ['admin', 'manager']],
     ['/admin/offers', L(lang, 'Offers', 'অফার'), ['admin', 'manager']],
+    ['/admin/guides', L(lang, 'City guides', 'শহর গাইড'), ['admin', 'manager']],
+    ['/admin/analytics', L(lang, 'Analytics', 'বিশ্লেষণ'), ['admin', 'manager', 'hotel-manager']],
     ['/admin/staff', L(lang, 'Staff', 'স্টাফ'), ['admin', 'manager']],
   ].filter(([, , roles]) => !roles || !role || roles.includes(role));
   return (

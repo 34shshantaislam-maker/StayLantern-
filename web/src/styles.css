@@ -425,3 +425,15 @@ main { min-height: 60vh; }
 .donut span { position: relative; z-index: 1; font-family: var(--serif); font-size: 30px; font-weight: 700; color: var(--navy); }
 .donut-legend { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
 @media (max-width: 560px) { .rank-row { grid-template-columns: 1fr auto; } .rank-track { grid-column: 1 / -1; order: 3; } }
+
+.city-toggle span:first-of-type { flex: 1; }
+.city-toggle .muted-sm { white-space: nowrap; margin-left: 0; }
+.chat-admin-grid > *, .chat-thread-row { min-width: 0; }
+.chat-thread-last { max-width: 100%; }
+.panel .form > .btn { justify-self: start; }
+.bar-chart { height: 240px; }
+.bar-label { transform: none; height: auto; writing-mode: vertical-rl; font-size: 10px; }
+@media (max-width: 640px) {
+  .chat-inbox .admin-filter select { flex: 1 1 140px; }
+  .panel { padding: 18px 15px; }
+}

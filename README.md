@@ -43,7 +43,12 @@ coupon, guest details) · `/payment/:bookingId` card/bKash advance ·
 `/login` · `/signup` · `/profile` · `/my-bookings` · `/lookup` guest booking
 lookup · `/wishlist` · `/compare` · `/offers` · `/about` · `/contact` ·
 `/faq` · `/terms` · `/privacy` · `/refund` · `/corporate` · `/wedding` ·
-`/admin/payments` payment verification (ADMIN_TOKEN)
+/admin` dashboard · `/admin/catalog` hotel/room/city management ·
+`/admin/chat` support inbox · `/admin/offers` offers engine ·
+`/admin/guides` city-guide editor · `/admin/analytics` charts + CSV ·
+`/admin/staff` roles & hotel managers · `/admin/payments` payment verification
+(staff account role, ADMIN_EMAILS, or ADMIN_TOKEN). A live-chat widget is on
+every page for guests and logged-in users.
 
 ## API
 
@@ -62,9 +67,21 @@ verification — never auto-paid) · `POST /api/bookings/:id/cancel`
 `POST /api/waitlist` + FIFO promotion · `GET|PUT /api/my/wishlist` ·
 `POST /api/reviews` (verified-payment bookings only) ·
 `POST /api/requests` (corporate `SL-CORP-…` / wedding `SL-WED-…`) ·
-admin: `GET /api/admin/payments`, `POST /api/admin/payments/:id/verify|reject`,
-`GET /api/admin/emails`, `POST /api/admin/emails/run-reminders`,
-`GET|PATCH /api/admin/requests` (ADMIN_TOKEN or ADMIN_EMAILS)
+`GET /api/catalog` (live public catalog with admin price/hide overrides) ·
+live chat `POST /api/chat/threads`, `GET|POST /api/chat/threads/:id[/messages]`
+(guest token or account) ·
+admin (server-enforced roles admin/manager/support/hotel-manager; hotel
+managers are scoped to assigned hotels; invite by email, claimed on signup):
+`GET /api/admin/dashboard|bookings|me`, `GET|PATCH /api/admin/catalog[/cities|hotels|rooms/:id]`,
+`GET|POST|PATCH|DELETE /api/admin/offers` (coupon/seasonal/early-bird/loyalty
+rules: expiry, usage limit, min nights, max discount cap),
+`GET|PATCH /api/admin/guides[/:slug]` (EN/BN draft/publish; public guides are
+published-only), `GET /api/admin/chat[/:id]`, `POST /api/admin/chat/:id/messages`,
+`GET /api/admin/analytics`, `GET /api/admin/export/bookings|users|revenue.csv`,
+`GET /api/admin/staff|users`, `POST /api/admin/staff/invite`,
+`PATCH /api/admin/staff/:userId`, payments verify/reject, emails, requests.
+Google Analytics is config-ready: set `VITE_GA_ID` (web) / `GA_MEASUREMENT_ID`
+(server); without an ID nothing is tracked.
 
 Email templates are English + Bangla and queue honestly until SMTP is set.
 Check-in reminders queue automatically for confirmed bookings within 3 days.

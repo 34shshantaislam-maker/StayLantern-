@@ -781,3 +781,58 @@ test('analytics totals, series and CSV exports', async () => {
   });
   assert.equal(hmUsers.status, 403);
 });
+
+test('cross-checks: room hide, seasonal scope, guide role guard, dashboard chat counts', async () => {
+  const admin = 'test-admin-token';
+  const room = roomsForHotel(dubai.slug)[3];
+  await req(`/api/admin/catalog/rooms/${room.id}`, { method: 'PATCH', admin, body: { live: false } });
+  const hotel = await req(`/api/hotels/${dubai.slug}`);
+  assert.ok(!hotel.data.rooms.some((r) => r.id === room.id));
+  await req(`/api/admin/catalog/rooms/${room.id}`, { method: 'PATCH', admin, body: { live: true } });
+
+  const seasonal = await req('/api/admin/offers', {
+    method: 'POST', admin,
+    body: {
+      code: 'DHAKAONLY', type: 'seasonal', pct: 12, titleEn: 'Dhaka season',
+      citySlug: 'dhaka', validTill: day(90),
+    },
+  });
+  assert.equal(seasonal.status, 201);
+  const wrongCity = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dubai.slug, roomType: 'deluxe', checkin: day(20), checkout: day(22), couponCode: 'DHAKAONLY' },
+  });
+  assert.equal(wrongCity.status, 400);
+  const rightCity = await req('/api/bookings/quote', {
+    method: 'POST',
+    body: { hotelSlug: dhaka.slug, roomType: 'deluxe', checkin: day(20), checkout: day(22), couponCode: 'DHAKAONLY' },
+  });
+  assert.equal(rightCity.status, 200);
+  await req(`/api/admin/offers/${seasonal.data.offer.id}`, { method: 'DELETE', admin });
+
+  const supportLogin = await req('/api/auth/login', {
+    method: 'POST', body: { email: 'support@example.com', password: 'password123' },
+  });
+  assert.equal((await req('/api/admin/guides', { token: supportLogin.data.token })).status, 403);
+  assert.equal((await req('/api/admin/offers', { token: supportLogin.data.token })).status, 403);
+  const dash = await req('/api/admin/dashboard', { admin });
+  assert.ok(dash.data.totals.openChats >= 1);
+  assert.ok(dash.data.totals.unreadChats >= 1);
+});
+
+test('logged-in chat thread is owned by the account', async () => {
+  const login = await req('/api/auth/login', {
+    method: 'POST', body: { email: userEmail, password: 'newpassword456' },
+  });
+  const created = await req('/api/chat/threads', {
+    method: 'POST', token: login.data.token,
+    body: { message: 'Can I get late checkout?', lang: 'bn' },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.thread.guestEmail, userEmail);
+  assert.equal(created.data.thread.lang, 'bn');
+  const mine = await req(`/api/chat/threads/${created.data.thread.id}`, { token: login.data.token });
+  assert.equal(mine.status, 200);
+  const stranger = await req(`/api/chat/threads/${created.data.thread.id}`);
+  assert.equal(stranger.status, 404);
+});
