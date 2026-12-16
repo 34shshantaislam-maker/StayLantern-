@@ -21,6 +21,7 @@ import { publicCatalog, adminCatalog, searchCatalog, upsertOverride } from './ca
 import {
   ensureOffers, publicOffers, normalizeOffer, loyaltyContext, OFFER_TYPES,
 } from './offers.js';
+import { sitemapXml, robotsTxt, DEFAULT_SITE_URL } from '../../shared/seo.js';
 
 export const BDT_RATE = () => Number(process.env.BDT_RATE || 120);
 const nowIso = () => new Date().toISOString();
@@ -52,6 +53,20 @@ export function createApp(store = memoryStore(), { dbReady = false } = {}) {
     guests: q.guests ? Number(q.guests) : undefined,
     rooms: q.rooms ? Number(q.rooms) : undefined,
     sort: q.sort || 'popular',
+  });
+
+  // ---------- SEO: sitemap + robots (live catalog, hidden entries excluded) ----------
+  const siteUrl = () => (process.env.SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  app.get('/sitemap.xml', wrap(async (req, res) => {
+    const { xml } = sitemapXml(siteUrl(), await publicCatalog(store));
+    res.setHeader('content-type', 'application/xml; charset=utf-8');
+    res.setHeader('cache-control', 'public, max-age=3600');
+    return res.send(xml);
+  }));
+  app.get('/robots.txt', (req, res) => {
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.setHeader('cache-control', 'public, max-age=3600');
+    return res.send(robotsTxt(siteUrl()));
   });
 
   // ---------- Public catalog ----------

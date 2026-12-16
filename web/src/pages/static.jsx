@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { offers, cities, hotels, rooms } from '../../../shared/seed.js';
+import { FAQS } from '../../../shared/seo.js';
 import { useApp, CONTACT } from '../context.jsx';
 import { Photo, SectionHead, imgUrl } from '../components.jsx';
 import { api, apiErrorText } from '../api.js';
@@ -8,7 +9,7 @@ import { api, apiErrorText } from '../api.js';
 function PageHero({ title, sub, image }) {
   return (
     <section className="page-hero">
-      {image ? <Photo src={imgUrl(image)} alt={title} label="StayLantern" /> : null}
+      {image ? <Photo src={imgUrl(image)} alt={`${title} — StayLantern luxury hotels`} label="StayLantern" /> : null}
       {image ? <div className="hero-shade" /> : null}
       <div className="wrap page-hero-inner">
         <h1>{title}</h1>
@@ -148,32 +149,6 @@ export function ContactPage() {
   );
 }
 
-const FAQS = [
-  ['How does the 20% advance work?', '২০% অগ্রিম কীভাবে কাজ করে?',
-    'You confirm your room with 20% of the total by international card or bKash. The remaining 80% is paid on check-in day, cash or online. The total you see already includes breakfast, taxes and service charge.',
-    'আন্তর্জাতিক কার্ড বা বিকাশে মোটের ২০% দিয়ে রুম নিশ্চিত করেন। বাকি ৮০% চেক-ইনের দিন নগদ বা অনলাইনে। দেখা মোট দামে নাস্তা, ট্যাক্স ও সার্ভিস চার্জ অন্তর্ভুক্ত।'],
-  ['What is the cancellation policy?', 'বাতিলের নীতিমালা কী?',
-    'Cancel 7 or more days before check-in and 80% of your advance is refunded. Inside 7 days, the advance is not refunded.',
-    'চেক-ইনের ৭ বা তার বেশি দিন আগে বাতিল করলে অগ্রিমের ৮০% ফেরত। ৭ দিনের ভেতরে অগ্রিম ফেরত হয় না।'],
-  ['Is breakfast really included in every room?', 'সত্যিই কি প্রতিটি রুমে নাস্তা অন্তর্ভুক্ত?',
-    'Yes — Deluxe, Premium, Suite and Presidential rooms all include breakfast for the registered guests, every morning of the stay.',
-    'হ্যাঁ — ডিলাক্স, প্রিমিয়াম, সুইট ও প্রেসিডেনশিয়াল সব রুমেই নিবন্ধিত অতিথিদের জন্য প্রতিদিন সকালের নাস্তা অন্তর্ভুক্ত।'],
-  ['Can I pay in BDT?', 'আমি কি BDT-তে দিতে পারি?',
-    'Yes. Switch the currency to BDT at the top of the page. Prices convert at our published rate (1 USD = 120 BDT) and bKash advance is available for Bangladesh bookings.',
-    'হ্যাঁ। পৃষ্ঠার ওপরে মুদ্রা BDT-তে বদলে নিন। আমাদের প্রকাশিত রেটে (১ USD = ১২০ BDT) দাম রূপান্তর হয় এবং বাংলাদেশের বুকিংয়ে বিকাশ অগ্রিম আছে।'],
-  ['What time is check-in and check-out?', 'চেক-ইন ও চেক-আউট কখন?',
-    'Check-in from 2:00 PM, check-out by 12:00 PM. Early check-in and late check-out depend on availability — ask us and we will try.',
-    'চেক-ইন দুপুর ২টা থেকে, চেক-আউট দুপুর ১২টার মধ্যে। আগাম চেক-ইন ও দেরি চেক-আউট প্রাপ্যতার ওপর নির্ভর করে — জিজ্ঞেস করুন, আমরা চেষ্টা করব।'],
-  ['Are the reviews real?', 'রিভিউগুলো কি আসল?',
-    'Reviews are published only from verified bookings — guests who paid an advance and completed their stay.',
-    'রিভিউ প্রকাশিত হয় শুধু যাচাইকৃত বুকিং থেকে — যারা অগ্রিম দিয়ে থাকা সম্পন্ন করেছেন।'],
-  ['Do you handle corporate and wedding bookings?', 'কর্পোরেট ও বিয়ের বুকিং কি করেন?',
-    'Yes. See our Corporate and Weddings pages, or send a request from the contact page and we will reply with a tailored quote.',
-    'হ্যাঁ। আমাদের কর্পোরেট ও বিয়ের পৃষ্ঠা দেখুন, অথবা যোগাযোগ পৃষ্ঠা থেকে অনুরোধ পাঠান — আমরা উপযোগী কোটেশন নিয়ে উত্তর দেব।'],
-  ['Which cities do you cover?', 'কোন কোন শহরে সেবা দেন?',
-    '25 cities worldwide, including Dhaka, Cox\u2019s Bazar, Chattogram and Sylhet in Bangladesh, plus Bangkok, Dubai, London, Paris, Tokyo, New York and more.',
-    'বিশ্বজুড়ে ২৫ শহর, বাংলাদেশের ঢাকা, কক্সবাজার, চট্টগ্রাম ও সিলেটসহ ব্যাংকক, দুবাই, লন্ডন, প্যারিস, টোকিও, নিউইয়র্ক ও আরও অনেক।'],
-];
 
 export function FaqPage() {
   const { t, lang } = useApp();

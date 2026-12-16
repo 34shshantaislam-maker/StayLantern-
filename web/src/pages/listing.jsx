@@ -278,7 +278,7 @@ export function CityPage() {
   return (
     <>
       <section className="page-hero">
-        <Photo src={imgUrl(city.image)} alt={city.name} label={city.name} />
+        <Photo src={imgUrl(city.image)} alt={`${city.name}, ${city.country} — city guide photo`} label={city.name} />
         <div className="hero-shade" />
         <div className="wrap page-hero-inner">
           <p className="crumbs"><Link to="/cities">{t('cities')}</Link> / {lang === 'bn' ? city.countryBn : city.country}</p>

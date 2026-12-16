@@ -92,7 +92,7 @@ export function BookingCard({ booking, email, onChanged, showReview = true }) {
       <div className="booking-head">
         {booking.hotelImage ? (
           <Link to={`/hotel/${booking.hotelSlug}`} className="booking-thumb">
-            <Photo src={imgUrl(booking.hotelImage)} alt={booking.hotelName} label={booking.hotelName} />
+            <Photo src={imgUrl(booking.hotelImage)} alt={`${booking.hotelName} hotel exterior`} label={booking.hotelName} />
           </Link>
         ) : null}
         <div className="booking-main">

@@ -70,11 +70,11 @@ export function HotelPage() {
         <div className="wrap detail-grid">
           <div>
             <div className="gallery-main">
-              <Photo src={imgUrl(hotel.image)} alt={hotel.name} label={hotel.name} />
+              <Photo src={imgUrl(hotel.image)} alt={`${hotel.name} hotel exterior in ${hotel.area}`} label={hotel.name} />
             </div>
             <div className="gallery-thumbs">
               {hotel.gallery.map((g, i) => (
-                <Photo key={`${g}-${i}`} src={imgUrl(g)} alt={`${hotel.name} photo ${i + 1}`} label={hotel.name} />
+                <Photo key={`${g}-${i}`} src={imgUrl(g)} alt={`${hotel.name} ${i === 0 ? 'exterior' : i === 1 ? 'city view' : 'interior'} photo ${i + 1}`} label={hotel.name} />
               ))}
             </div>
 
@@ -131,6 +131,9 @@ export function HotelPage() {
                     <small style={{ color: 'var(--muted)' }}>
                       {num(nights)} {t('nights')} · {money(room.priceUsd * nights)} {t('total')}
                     </small>
+                    <Link className="btn btn-outline btn-sm" to={`/hotel/${hotel.slug}/room/${room.type}`}>
+                      {lang === 'bn' ? 'রুম দেখুন' : 'View room'}
+                    </Link>
                     <Link
                       className="btn btn-gold btn-sm"
                       to={`/book/${hotel.slug}?room=${room.type}&checkin=${checkin}&checkout=${checkout}&guests=${guests}`}
@@ -252,6 +255,141 @@ export function HotelPage() {
   );
 }
 
+// Room detail page: one indexable page per room type (248), reusing the
+// hotel catalog data. Booking still happens through the normal book flow.
+export function RoomPage() {
+  const { slug, roomSlug } = useParams();
+  const { t, lang, money, num } = useApp();
+  const hotel = hotelBySlug(slug);
+  if (!hotel) return <NotFound />;
+  const city = cityBySlug(hotel.citySlug);
+  const hotelRooms = roomsForHotel(slug);
+  const room = hotelRooms.find((r) => r.type === roomSlug);
+  if (!room) return <NotFound />;
+  const L = (en, bn) => (lang === 'bn' ? bn : en);
+  const today = new Date();
+  const checkin = iso(new Date(today.getTime() + 7 * 864e5));
+  const checkout = iso(new Date(today.getTime() + 9 * 864e5));
+  return (
+    <>
+      <section className="page-hero">
+        <div className="wrap page-hero-inner">
+          <p className="crumbs">
+            <Link to="/hotels">{t('hotels')}</Link> /{' '}
+            <Link to={`/city/${city.slug}`}>{lang === 'bn' ? city.nameBn : city.name}</Link> /{' '}
+            <Link to={`/hotel/${hotel.slug}`}>{hotel.name}</Link>
+          </p>
+          <h1>{lang === 'bn' ? room.nameBn : room.nameEn}</h1>
+          <p>
+            {hotel.name} · {hotel.area}, {lang === 'bn' ? city.nameBn : city.name},{' '}
+            {lang === 'bn' ? city.countryBn : city.country} · ☕ {t('breakfastIncluded')}
+          </p>
+        </div>
+      </section>
+      <section className="section">
+        <div className="wrap detail-grid">
+          <div>
+            <div className="gallery-main">
+              <Photo src={imgUrl(hotel.image)}
+                alt={`${room.nameEn} at ${hotel.name} in ${city.name}`} label={hotel.name} />
+            </div>
+            <div className="panel" style={{ marginTop: 24 }}>
+              <h2>{L('About this room', 'এই রুম সম্পর্কে')}</h2>
+              <p>{lang === 'bn' ? hotel.descriptionBn : hotel.descriptionEn}</p>
+              <div className="room-meta">
+                <span>📐 {num(room.sizeSqm)} {t('size')}</span>
+                <span>👥 {num(room.maxGuests)} {t('maxGuests')}</span>
+                <span>🛏️ {lang === 'bn' ? room.bedBn : room.bedEn}</span>
+                <span>☕ {t('breakfastIncluded')}</span>
+              </div>
+              <p className="card-tags" style={{ marginTop: 12 }}>
+                {(lang === 'bn' ? room.perksBn : room.perksEn).map((perk) => (
+                  <span key={perk}>{perk}</span>
+                ))}
+              </p>
+              <span className={`avail ${room.availableRooms <= 2 ? 'low' : ''}`}>
+                {room.availableRooms > 0
+                  ? `${num(room.availableRooms)} ${t('available')}` : t('soldOut')}
+              </span>
+            </div>
+            <div className="panel">
+              <h2>{t('amenities')}</h2>
+              <div className="amenity-grid">
+                {hotel.amenities.map((id) => {
+                  const a = amenityById(id);
+                  return a ? <span key={id}><i>✓</i> {a.icon} {lang === 'bn' ? a.bn : a.en}</span> : null;
+                })}
+              </div>
+            </div>
+            <div className="panel">
+              <h2>{L('Other rooms at this hotel', 'এই হোটেলের অন্য রুম')}</h2>
+              {hotelRooms.filter((r) => r.type !== room.type).map((r) => (
+                <article className="room-card" key={r.id}>
+                  <div>
+                    <h3>
+                      <Link to={`/hotel/${hotel.slug}/room/${r.type}`}>
+                        {lang === 'bn' ? r.nameBn : r.nameEn}
+                      </Link>
+                    </h3>
+                    <div className="room-meta">
+                      <span>📐 {num(r.sizeSqm)} {t('size')}</span>
+                      <span>👥 {num(r.maxGuests)} {t('maxGuests')}</span>
+                      <span>☕ {t('breakfastIncluded')}</span>
+                    </div>
+                  </div>
+                  <div className="room-price">
+                    <div className="price">
+                      <strong>{money(r.priceUsd)}</strong><small> / {t('night')}</small>
+                    </div>
+                    <Link className="btn btn-outline btn-sm"
+                      to={`/hotel/${hotel.slug}/room/${r.type}`}>
+                      {L('View room', 'রুম দেখুন')}
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+          <aside>
+            <div className="panel sticky-box">
+              <div className="price" style={{ marginBottom: 6 }}>
+                {room.listPriceUsd > room.priceUsd ? <s>{money(room.listPriceUsd)}</s> : null}
+                <strong>{money(room.priceUsd)}</strong>
+                <small> / {t('night')}</small>
+              </div>
+              <p style={{ color: 'var(--muted)', fontSize: 14 }}>{t('advanceNote')}</p>
+              <table className="breakdown">
+                <tbody>
+                  <tr><td>{t('advanceDue')}</td><td>{money(room.priceUsd * POLICY.advancePct / 100)}</td></tr>
+                  <tr><td>{t('dueAtCheckin')}</td><td>{money(room.priceUsd * POLICY.dueAtCheckinPct / 100)}</td></tr>
+                </tbody>
+              </table>
+              <Link className="btn btn-gold btn-block" style={{ marginTop: 16 }}
+                to={`/book/${hotel.slug}?room=${room.type}&checkin=${checkin}&checkout=${checkout}&guests=${Math.min(2, room.maxGuests)}`}>
+                {t('reserve')}
+              </Link>
+              <Link className="btn btn-outline btn-block" style={{ marginTop: 10 }}
+                to={`/hotel/${hotel.slug}`}>
+                {t('viewHotel')}
+              </Link>
+              <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>{t('taxesNote')}</p>
+            </div>
+            <div className="panel">
+              <h2>{t('policies')}</h2>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                <li>{t('checkinTime')}</li>
+                <li>{t('checkoutTime')}</li>
+                <li>{t('paymentPolicy')}</li>
+                <li>{t('cancelPolicy')}</li>
+              </ul>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </>
+  );
+}
+
 export function BookPage() {
   const { slug } = useParams();
   const [params] = useSearchParams();
@@ -340,7 +478,7 @@ export function BookPage() {
   return (
     <>
       <section className="page-hero">
-        <Photo src={imgUrl(hotel.image)} alt={hotel.name} label={hotel.name} />
+        <Photo src={imgUrl(hotel.image)} alt={`${hotel.name} hotel exterior in ${hotel.area}`} label={hotel.name} />
         <div className="hero-shade" />
         <div className="wrap page-hero-inner">
           <p className="crumbs">

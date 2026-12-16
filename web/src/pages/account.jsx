@@ -82,7 +82,7 @@ function AuthShell({ title, sub, children }) {
   return (
     <>
       <section className="page-hero">
-        <Photo src={imgUrl('images/hero.webp')} alt="StayLantern" label="StayLantern" />
+        <Photo src={imgUrl('images/hero.webp')} alt="Luxury StayLantern hotel at dusk" label="StayLantern" />
         <div className="hero-shade" />
         <div className="wrap page-hero-inner">
           <h1>{title}</h1>

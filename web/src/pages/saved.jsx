@@ -117,7 +117,7 @@ export function ComparePage() {
                       {hotels.map((h) => (
                         <th key={h.slug}>
                           <Link to={`/hotel/${h.slug}`} className="compare-photo">
-                            <Photo src={imgUrl(h.image)} alt={h.name} label={h.name} />
+                            <Photo src={imgUrl(h.image)} alt={`${h.name} hotel exterior`} label={h.name} />
                           </Link>
                           <Link to={`/hotel/${h.slug}`}>{h.name}</Link>
                           <div className="booking-actions">

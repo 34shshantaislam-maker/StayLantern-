@@ -212,9 +212,7 @@ export function AppProvider({ children }) {
   useEffect(() => {
     localStorage.setItem('sl-lang', lang);
     document.documentElement.lang = lang;
-    document.title = lang === 'bn'
-      ? 'StayLantern — আরামদায়ক থাকা, সৎ দাম'
-      : 'StayLantern — Comfortable stay, honest price';
+    // document.title and meta are owned by seo.js (per-route, EN/BN).
   }, [lang]);
   useEffect(() => { localStorage.setItem('sl-currency', currency); }, [currency]);
 

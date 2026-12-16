@@ -203,7 +203,7 @@ export function HotelCard({ hotel, city }) {
   return (
     <article className="card hotel-card">
       <Link to={`/hotel/${hotel.slug}`} className="card-photo">
-        <Photo src={imgUrl(hotel.image)} alt={hotel.name} label={hotel.name} />
+        <Photo src={imgUrl(hotel.image)} alt={`${hotel.name} hotel exterior`} label={hotel.name} />
         {hotel.discountPct ? <span className="deal-badge">-{num(hotel.discountPct)}%</span> : null}
       </Link>
       <button type="button" className={`heart-btn ${saved ? 'on' : ''}`}
@@ -248,7 +248,7 @@ export function CityCard({ city, hotelCount }) {
   const { t, lang, num } = useApp();
   return (
     <Link to={`/city/${city.slug}`} className="card city-card">
-      <Photo src={imgUrl(`images/cities/${city.slug}.webp`)} alt={city.name} label={city.name} />
+      <Photo src={imgUrl(`images/cities/${city.slug}.webp`)} alt={`${city.name}, ${city.country} skyline`} label={city.name} />
       <div className="city-card-body">
         <h3>{lang === 'bn' ? city.nameBn : city.name}</h3>
         <p>{lang === 'bn' ? city.countryBn : city.country} · {num(hotelCount)} {t('hotelCount')}</p>

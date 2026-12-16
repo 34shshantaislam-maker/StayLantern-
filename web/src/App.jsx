@@ -3,7 +3,7 @@ import { Routes, Route, useLocation } from 'react-router-dom';
 import { Header, Footer } from './components.jsx';
 import { HomePage } from './pages/home.jsx';
 import { HotelsPage, CitiesPage, CityPage } from './pages/listing.jsx';
-import { HotelPage, BookPage } from './pages/hotel.jsx';
+import { HotelPage, RoomPage, BookPage } from './pages/hotel.jsx';
 import { LoginPage, SignupPage, ProfilePage } from './pages/account.jsx';
 import { PaymentPage, AdminPaymentsPage } from './pages/payment.jsx';
 import { MyBookingsPage, LookupPage } from './pages/mybookings.jsx';
@@ -12,6 +12,7 @@ import { ProtectedRoute } from './auth.jsx';
 import { api } from './api.js';
 import { ChatWidget } from './chat.jsx';
 import { initAnalytics, trackPageview } from './analytics.js';
+import { useSeo } from './seo.js';
 import { cities as seedCities, hotels as seedHotels, rooms as seedRooms } from '../../shared/seed.js';
 import {
   AdminDashboardPage, AdminCatalogPage, AdminStaffPage, AdminOffersPage, AdminChatPage,
@@ -34,6 +35,7 @@ function ScrollTop() {
 
 export default function App() {
   const [catalogVersion, setCatalogVersion] = useState(0);
+  useSeo(catalogVersion);
   useEffect(() => {
     let cancelled = false;
     api('/api/catalog').then((catalog) => {
@@ -56,6 +58,7 @@ export default function App() {
           <Route path="/cities" element={<CitiesPage />} />
           <Route path="/city/:slug" element={<CityPage />} />
           <Route path="/hotel/:slug" element={<HotelPage />} />
+          <Route path="/hotel/:slug/room/:roomSlug" element={<RoomPage />} />
           <Route path="/book/:slug" element={<BookPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
